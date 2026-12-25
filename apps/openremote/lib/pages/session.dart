@@ -779,6 +779,7 @@ class _SessionPreviewPageState extends State<SessionPreviewPage>
               event,
               menuOpen: _menuOpen,
             ),
+            onGamepadEvent: _coordinator.onGamepadEvent,
             onAssistCodeError: (problem) => unawaited(_retryAssistCode(problem)),
             localCursor: _coordinator.localCursor,
             onLocalCursorChanged: _coordinator.setLocalCursor,

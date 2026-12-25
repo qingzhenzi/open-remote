@@ -655,6 +655,7 @@ class SessionSharedState {
     this.micInstalling = false,
     this.micInputUid,
     this.micInputs = const [],
+    this.gamepadName,
     this.localCursor = true,
     this.hostNativeTouch = false,
     this.nativeTouch = false,
@@ -721,6 +722,7 @@ class SessionSharedState {
   final bool micInstalling;
   final String? micInputUid;
   final List<MicInputItem> micInputs;
+  final String? gamepadName;
 
   // Input / shortcuts / quality / remote windows / files
   final bool localCursor;
@@ -792,6 +794,8 @@ class SessionSharedState {
     String? micInputUid,
     bool clearMicInputUid = false,
     List<MicInputItem>? micInputs,
+    String? gamepadName,
+    bool clearGamepadName = false,
     bool? localCursor,
     bool? hostNativeTouch,
     bool? nativeTouch,
@@ -851,6 +855,7 @@ class SessionSharedState {
     micInstalling: micInstalling ?? this.micInstalling,
     micInputUid: clearMicInputUid ? null : (micInputUid ?? this.micInputUid),
     micInputs: micInputs ?? this.micInputs,
+    gamepadName: clearGamepadName ? null : (gamepadName ?? this.gamepadName),
     localCursor: localCursor ?? this.localCursor,
     hostNativeTouch: hostNativeTouch ?? this.hostNativeTouch,
     nativeTouch: nativeTouch ?? this.nativeTouch,
@@ -911,6 +916,7 @@ class SessionSharedState {
     'micInstalling': micInstalling,
     'micInputUid': ?micInputUid,
     'micInputs': [for (final m in micInputs) m.toJson()],
+    'gamepadName': ?gamepadName,
     'localCursor': localCursor,
     'hostNativeTouch': hostNativeTouch,
     'nativeTouch': nativeTouch,
@@ -1000,6 +1006,7 @@ class SessionSharedState {
                 ?MicInputItem.fromJson(item),
             ])
           : const [],
+      gamepadName: raw['gamepadName'] as String?,
       localCursor: raw['localCursor'] != false,
       hostNativeTouch: raw['hostNativeTouch'] == true,
       nativeTouch: raw['nativeTouch'] == true,
@@ -1062,6 +1069,7 @@ class SessionSharedState {
       other.micInstalling == micInstalling &&
       other.micInputUid == micInputUid &&
       listEquals(other.micInputs, micInputs) &&
+      other.gamepadName == gamepadName &&
       other.localCursor == localCursor &&
       other.hostNativeTouch == hostNativeTouch &&
       other.nativeTouch == nativeTouch &&
@@ -1132,6 +1140,7 @@ class SessionSharedState {
     micInstalling,
     micInputUid,
     Object.hashAll(micInputs),
+    gamepadName,
     localCursor,
     hostNativeTouch,
     nativeTouch,
