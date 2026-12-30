@@ -39,6 +39,10 @@ type PresenceOptions struct {
 	WakeTerminal    bool
 	OnWakeService   func(mode string)
 	OnWakeSupported func(supported bool)
+	// Minimal disables device tools (port mapping, WoL, power), service
+	// wake-up and tool execution entirely; presence only keeps the device
+	// visible online for desktop sessions.
+	Minimal bool
 }
 
 type presenceRuntime struct {
@@ -92,13 +96,15 @@ func (r *presenceRuntime) serveOnce(ctx context.Context, backoff *time.Duration)
 	defer ws.CloseNow()
 
 	dev := sigproto.Device{
-		ID:             r.cfg.DeviceID,
-		Name:           r.cfg.DeviceName,
-		Platform:       "linux",
-		Accepts:        false,
-		Tools:          true,
-		WakeInterfaces: devicetools.Interfaces(),
-		Details:        r.details,
+		ID:       r.cfg.DeviceID,
+		Name:     r.cfg.DeviceName,
+		Platform: "linux",
+		Accepts:  false,
+		Tools:    !r.opts.Minimal,
+		Details:  r.details,
+	}
+	if !r.opts.Minimal {
+		dev.WakeInterfaces = devicetools.Interfaces()
 	}
 	regCtx, stopReg := context.WithTimeout(ctx, 8*time.Second)
 	err = sigclient.Write(regCtx, ws, sigproto.Message{
@@ -136,13 +142,13 @@ func (r *presenceRuntime) serveOnce(ctx context.Context, backoff *time.Duration)
 		if err != nil {
 			return err
 		}
-		if msg.Kind == "wake-service" && r.opts.OnWakeService != nil {
+		if msg.Kind == "wake-service" && !r.opts.Minimal && r.opts.OnWakeService != nil {
 			if msg.Mode == sigproto.ModeFiles || msg.Mode == sigproto.ModeTerminal {
 				r.opts.OnWakeService(msg.Mode)
 			}
 			continue
 		}
-		if msg.Kind == "device-tool" && msg.Tool != nil {
+		if msg.Kind == "device-tool" && !r.opts.Minimal && msg.Tool != nil {
 			raw, _ := json.Marshal(msg.Tool)
 			var req incomingTool
 			if json.Unmarshal(raw, &req) == nil && req.ID != "" {

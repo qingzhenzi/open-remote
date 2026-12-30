@@ -27,6 +27,7 @@ set(WORKER_SOURCES
   linux_x11_input.cpp
   linux_x11_cursor.cpp
   linux_x11_clipboard.cpp
+  linux_wayland_clipboard.cpp
   linux_audio.cpp
   linux_gamepad.cpp
   linux_uinput_input.cpp
@@ -62,6 +63,8 @@ add_executable(linux_worker_test
   linux_worker_test.cpp
   linux_x11_capture.cpp
   linux_x11_cursor.cpp
+  linux_x11_clipboard.cpp
+  linux_wayland_clipboard.cpp
   linux_x11_input.cpp
   linux_ffmpeg.cpp
   linux_gamepad.cpp

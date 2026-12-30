@@ -187,6 +187,9 @@ func main() {
 						IncludeLoopback: isLocalOrigin(*origin), Codecs: hostio.ParseCodecs(*codecs),
 						MultiScreen: *multiScreen, WindowRemote: *windowRemote,
 						HardwareH264: *h264Hardware,
+						// Minimal profile (this build): viewing, control,
+						// clipboard and audio only.
+						Minimal: true,
 					}
 					err = linuxhost.RunGUIAgent(ctx, cfg, os.Stdin, os.Stdout, linuxhost.ExecWorkerLauncher(path))
 				}

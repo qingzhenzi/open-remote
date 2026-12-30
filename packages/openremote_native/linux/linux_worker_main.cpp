@@ -12,6 +12,7 @@
 #include "linux_gamepad.h"
 #include "linux_json.h"
 #include "linux_x11_capture.h"
+#include "linux_wayland_clipboard.h"
 #include "linux_x11_clipboard.h"
 #include "linux_x11_cursor.h"
 #include "linux_x11_input.h"
@@ -242,13 +243,15 @@ class WorkerSession {
     } else if (kind == "clipboard") {
       if (clipboard_allowed_) {
         if (const auto* clip = json::Map(ev, "clip")) {
-          writer_.WriteJson(clipboard_.HandleV1(*clip), kFrameClipboard);
+          writer_.WriteJson(wayland_ ? wl_clipboard_.HandleV1(*clip) : clipboard_.HandleV1(*clip),
+                            kFrameClipboard);
         }
       }
     } else if (kind == "clipboard-v2") {
       if (clipboard_allowed_) {
         if (const auto* clip = json::Map(ev, "richClip")) {
-          writer_.WriteJson(clipboard_.HandleV2(*clip), kFrameClipboardRich);
+          writer_.WriteJson(wayland_ ? wl_clipboard_.HandleV2(*clip) : clipboard_.HandleV2(*clip),
+                            kFrameClipboardRich);
         }
       }
     } else if (kind == "unlock-request") {
@@ -302,6 +305,7 @@ class WorkerSession {
     cursor_.Stop();
     if (input_) input_->Stop();
     clipboard_.Stop();
+    wl_clipboard_.Stop();
     clipboard_allowed_ = false;
     CloseGamepad();
   }
@@ -447,8 +451,10 @@ class WorkerSession {
     } else if (input_) {
       input_->Stop();
     }
-    if (!wayland_ && json::Flag(ev, "clipboard")) {
-      clipboard_allowed_ = clipboard_.Start();
+    if (json::Flag(ev, "clipboard")) {
+      // Wayland selections are only reachable through wl-copy/wl-paste;
+      // X11 keeps the native XFixes bridge.
+      clipboard_allowed_ = wayland_ ? wl_clipboard_.Start() : clipboard_.Start();
     }
     if (json::Flag(ev, "audio")) {
       audio_.Start([this](const uint8_t* data, size_t size) {
@@ -774,6 +780,7 @@ class WorkerSession {
   bool prepared_control_ = false;
   X11Cursor cursor_;
   X11Clipboard clipboard_;
+  WaylandClipboard wl_clipboard_;
   LinuxAudioCapture audio_;
 
   std::mutex state_mu_;

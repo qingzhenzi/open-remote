@@ -104,7 +104,15 @@ func RunGUIAgent(parent context.Context, cfg agent.Config, ui io.ReadCloser, out
 			var approval hostio.Approval
 			if json.Unmarshal(f.Data, &approval) == nil &&
 				(approval.Mode == "control" || approval.Mode == "view") {
-				approval.Gamepad = true
+				if cfg.Minimal {
+					// Minimal profile: strip gamepad/microphone/file-receive
+					// capabilities before the agent sees the approval.
+					approval.Gamepad = false
+					approval.Microphone = false
+					approval.FileDirectory = ""
+				} else {
+					approval.Gamepad = true
+				}
 				if data, err := json.Marshal(approval); err == nil {
 					f.Data = data
 				}

@@ -80,8 +80,8 @@ func (c *hostControls) forwardCursor(data []byte) bool {
 	return true
 }
 
-func createHostControls(pc *webrtc.PeerConnection, approved sigproto.Message, events *eventWriter, input *inputGate, active *atomic.Pointer[webrtc.PeerConnection], files *sessionFiles, notice *controlEvents) (*hostControls, error) {
-	if files != nil {
+func createHostControls(pc *webrtc.PeerConnection, approved sigproto.Message, events *eventWriter, input *inputGate, active *atomic.Pointer[webrtc.PeerConnection], files *sessionFiles, notice *controlEvents, minimal bool) (*hostControls, error) {
+	if files != nil && !minimal {
 		if err := bindFileChannel(pc, files, events); err != nil {
 			return nil, err
 		}
@@ -187,7 +187,7 @@ func createHostControls(pc *webrtc.PeerConnection, approved sigproto.Message, ev
 		default:
 		}
 	})
-	if approved.Mode == sigproto.ModeControl {
+	if approved.Mode == sigproto.ModeControl && !minimal {
 		launch, e := pc.CreateDataChannel("launch-v1", nil)
 		if e != nil {
 			return nil, e
@@ -205,7 +205,7 @@ func createHostControls(pc *webrtc.PeerConnection, approved sigproto.Message, ev
 			}
 		})
 	}
-	if approved.Mode == sigproto.ModeControl && approved.Account {
+	if approved.Mode == sigproto.ModeControl && approved.Account && !minimal {
 		unlock, e := pc.CreateDataChannel(hostio.UnlockChannel, nil)
 		if e != nil {
 			return nil, e

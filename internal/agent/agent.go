@@ -44,6 +44,11 @@ type Config struct {
 	MultiScreen  bool
 	WindowRemote bool
 	HardwareH264 bool
+	// Minimal keeps only screen viewing/control, system audio, clipboard sync
+	// and the session plumbing they need (quality/display/cursor). File
+	// transfer reception, microphone, gamepad, app launch and unlock channels
+	// stay disabled even if the viewer requests them.
+	Minimal bool
 }
 
 type Registration struct {
@@ -702,7 +707,7 @@ readApproval:
 		config.MultiScreen = config.MultiScreen && *approval.MultiScreen
 	}
 	var receiver *filetransfer.Receiver
-	if (approval.Mode == sigproto.ModeControl || approval.Mode == sigproto.ModeView) && approval.FileDirectory != "" {
+	if (approval.Mode == sigproto.ModeControl || approval.Mode == sigproto.ModeView) && approval.FileDirectory != "" && !config.Minimal {
 		receiver, err = filetransfer.Open(approval.FileDirectory)
 		if err != nil {
 			return fmt.Errorf("无法打开收件目录")
@@ -756,8 +761,8 @@ readApproval:
 		startupAt:      startupAt,
 		startup:        hostio.StartupTiming{ApprovalSent: approvalSent, Accepted: acceptedAt},
 		clipboardV2:    approval.ClipboardV2 && approved.Clipboard,
-		micAllowed:     approval.Microphone && approved.Mode == sigproto.ModeControl,
-		gamepadAllowed: approval.Gamepad && approved.Mode == sigproto.ModeControl,
+		micAllowed:     approval.Microphone && approved.Mode == sigproto.ModeControl && !config.Minimal,
+		gamepadAllowed: approval.Gamepad && approved.Mode == sigproto.ModeControl && !config.Minimal,
 		profile:        profile,
 		relayProfile:   relayProfile,
 		rateBaseline:   initialBitrate,
@@ -855,7 +860,7 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 	}
 	s.inputState.required.Store("")
 	s.notice = newControlEvents()
-	controls, err := createHostControls(pc, s.approved, s.events, &s.inputState, &s.activePeer, s.files, s.notice)
+	controls, err := createHostControls(pc, s.approved, s.events, &s.inputState, &s.activePeer, s.files, s.notice, s.config.Minimal)
 	if err != nil {
 		return err
 	}

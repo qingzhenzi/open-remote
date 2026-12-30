@@ -218,11 +218,14 @@ func RunDaemon(ctx context.Context, cfg Config, workerPath string) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		// Minimal profile (this build): no file/terminal on-demand services
+		// and no device tools; presence only announces the desktop host.
 		_ = RunPresenceWithOptions(ctx, cfg, details, PresenceOptions{
-			WakeFiles:       cfg.Accepts,
-			WakeTerminal:    cfg.Accepts,
+			WakeFiles:       false,
+			WakeTerminal:    false,
 			OnWakeService:   services.Wake,
 			OnWakeSupported: services.OnWakeSupported,
+			Minimal:         true,
 		})
 	}()
 
@@ -268,6 +271,7 @@ const (
 type onDemandServices struct {
 	ctx             context.Context
 	cfg             Config
+	minimal         bool
 	filesIdle       time.Duration
 	terminalIdle    time.Duration
 	mu              sync.Mutex
@@ -289,11 +293,14 @@ func newOnDemandServices(ctx context.Context, cfg Config) *onDemandServices {
 		cfg:          cfg,
 		filesIdle:    linuxFilesIdleTimeout,
 		terminalIdle: linuxTerminalIdleTimeout,
+		// Minimal profile (this build): file transfer and terminal hosts
+		// never start; Wake/OnWakeSupported below are no-ops.
+		minimal: true,
 	}
 }
 
 func (s *onDemandServices) OnWakeSupported(supported bool) {
-	if supported || !s.cfg.Accepts {
+	if s.minimal || supported || !s.cfg.Accepts {
 		return
 	}
 	s.mu.Lock()
@@ -315,7 +322,7 @@ func (s *onDemandServices) OnWakeSupported(supported bool) {
 }
 
 func (s *onDemandServices) Wake(mode string) {
-	if !s.cfg.Accepts || s.ctx.Err() != nil {
+	if s.minimal || !s.cfg.Accepts || s.ctx.Err() != nil {
 		return
 	}
 	switch mode {
@@ -456,6 +463,7 @@ func RunDesktopAgent(ctx context.Context, cfg Config, probe ProbeReport, launchW
 		Codecs:          codecs,
 		PrepareVideo:    true,
 		HardwareH264:    probe.H264Hardware,
+		Minimal:         true,
 	}
 
 	agentDone := make(chan error, 1)
