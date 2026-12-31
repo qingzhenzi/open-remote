@@ -96,8 +96,8 @@ struct DetachedSessionWindow {
       native_backdrop = SUCCEEDED(::DwmSetWindowAttribute(hwnd, kSystemBackdropType, &type, sizeof(type)));
       // Hand the caption band back to Mica instead of the system accent
       // color, keeping the default border color.
-      const DWORD caption = native_backdrop ? kColorNone : kColorDefault;
-      ::DwmSetWindowAttribute(hwnd, kCaptionColor, &caption, sizeof(caption));
+      const DWORD caption_color = native_backdrop ? kColorNone : kColorDefault;
+      ::DwmSetWindowAttribute(hwnd, kCaptionColor, &caption_color, sizeof(caption_color));
     } else {
       native_backdrop = false;
     }

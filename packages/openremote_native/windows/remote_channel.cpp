@@ -487,7 +487,7 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
     }
     result->Success(EncodableValue(std::move(devices)));
   } else if (method == "voiceConfig") {
-    for (auto& [id, session] : hosts_) session->ApplyVoiceConfig(args);
+    for (auto& [host_id, session] : hosts_) session->ApplyVoiceConfig(args);
     result->Success();
   } else if (method == "viewerScreenshot") {
     auto it = viewers_.find(id);

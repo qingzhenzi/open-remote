@@ -129,6 +129,8 @@ bool WgcCapture::Start(HMONITOR monitor, bool cursor) {
     // Windows 11 24H2+ (IGraphicsCaptureSession5): default MinUpdateInterval is
     // 16 ms (~60 Hz). Setting 0 enables high-refresh capture. Check property
     // availability first for compatibility with older versions of Windows.
+    // The property is absent from SDKs before 26100, so guard at compile time.
+#if defined(NTDDI_WIN11_GE24H2)
     try {
       if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
               L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval")) {
@@ -136,6 +138,7 @@ bool WgcCapture::Start(HMONITOR monitor, bool cursor) {
       }
     } catch (...) {
     }
+#endif
     impl->cursor = cursor;
     impl->session.StartCapture();
   } catch (const winrt::hresult_error& e) {
@@ -208,6 +211,7 @@ bool WgcCapture::StartWindow(HWND hwnd, bool cursor) {
       impl->session.IsCursorCaptureEnabled(cursor);
     } catch (...) {
     }
+#if defined(NTDDI_WIN11_GE24H2)
     try {
       if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
               L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval")) {
@@ -215,6 +219,7 @@ bool WgcCapture::StartWindow(HWND hwnd, bool cursor) {
       }
     } catch (...) {
     }
+#endif
     impl->cursor = cursor;
     impl->session.StartCapture();
   } catch (const winrt::hresult_error& e) {
