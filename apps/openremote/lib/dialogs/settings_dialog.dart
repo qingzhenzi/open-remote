@@ -5,7 +5,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openremote_client/openremote_client.dart';
@@ -365,13 +365,17 @@ class _SettingsTabContent extends StatelessWidget {
                         },
                 ),
               ),
-              ORListRow(
-                title: s.privacyScreen,
-                trailing: ORSwitch(
-                  value: g.hostPrivacy,
-                  onChanged: (v) => g.hostPrivacy = v,
+              // No privacy screen on the Linux host: the Wayland worker
+              // cannot blank the local screens and always reports the
+              // privacy setting as off.
+              if (defaultTargetPlatform != TargetPlatform.linux)
+                ORListRow(
+                  title: s.privacyScreen,
+                  trailing: ORSwitch(
+                    value: g.hostPrivacy,
+                    onChanged: (v) => g.hostPrivacy = v,
+                  ),
                 ),
-              ),
               ORListRow(
                 title: s.lockOnEnd,
                 trailing: ORSwitch(

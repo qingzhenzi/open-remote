@@ -577,7 +577,10 @@ class AppState extends ChangeNotifier {
     } else {
       _applyApproval(approval == true);
     }
-    _hostPrivacy = prefs?.get(_privacyKey) == true;
+    // The Linux (Wayland) host has no privacy screen; never restore it.
+    _hostPrivacy =
+        defaultTargetPlatform != TargetPlatform.linux &&
+        prefs?.get(_privacyKey) == true;
     _hostLockOnEnd = prefs?.get(_lockKey) == true;
     _preferRelay = prefs?.get(_preferRelayKey) == true;
     final savedProxyMode = prefs?.get(_proxyModeKey);
