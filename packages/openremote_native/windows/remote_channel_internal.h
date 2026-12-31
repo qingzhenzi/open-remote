@@ -34,6 +34,7 @@ constexpr uint8_t kVideoAV1Timed = 9;
 constexpr uint8_t kVideoMultiScreen = 10;
 constexpr uint8_t kVideoWindow = 11;
 constexpr uint8_t kWindowControl = 12;
+constexpr uint8_t kVoice = 13;
 constexpr size_t kWindowControlMax = 64 * 1024;
 constexpr size_t kMaxFrame = 4 * 1024 * 1024;
 

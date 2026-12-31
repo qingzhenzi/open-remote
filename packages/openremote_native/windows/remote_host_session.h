@@ -109,6 +109,10 @@ class HostSession : public std::enable_shared_from_this<HostSession> {
   bool lock_default_ = false;
   std::unique_ptr<HostSessionControls> controls_;
   std::unique_ptr<SystemAudioCapture> audio_;
+  // Host voice for mutual calls: local microphone -> "voice" track, and
+  // the viewer's voice rendered on the speakers instead of VB-CABLE.
+  std::unique_ptr<MicrophoneCapture> voice_capture_;
+  bool voice_mode_ = false;
   std::unique_ptr<RemoteAudioPlayer> microphone_;
   uint32_t microphone_epoch_ = 0;
   bool microphone_allowed_ = false;

@@ -42,6 +42,7 @@ namespace openremote_native {
 using channel_internal::CodecsArgument;
 using channel_internal::EventSink;
 using channel_internal::kAudio;
+using channel_internal::kVoice;
 using channel_internal::kVideo;
 using channel_internal::kVideoAV1;
 using channel_internal::OnMain;
@@ -1134,11 +1135,25 @@ void HostSession::ActivateCapture(const EncodableMap& event) {
   bitrate_ = static_cast<int>(json::Num(event, "bitrate", bitrate_));
   streamer_->SetBitrate(bitrate_);
   launch_authorized_ = mode_ == "control";
+  voice_mode_ = json::Bool(event, "voice");
   if (json::Bool(event, "audio") && !audio_) {
     std::weak_ptr<PipeWriter> sound_writer = writer_;
-    audio_ = std::make_unique<SystemAudioCapture>([sound_writer](const uint8_t* data, size_t size) {
-      if (auto w = sound_writer.lock()) w->Frame(kAudio, data, size);
-    });
+    // In voice mode the loopback excludes this process, so the viewer's
+    // voice rendered on the speakers never enters the system-audio track.
+    audio_ = std::make_unique<SystemAudioCapture>(
+        [sound_writer](const uint8_t* data, size_t size) {
+          if (auto w = sound_writer.lock()) w->Frame(kAudio, data, size);
+        },
+        voice_mode_);
+  }
+  if (voice_mode_ && !voice_capture_) {
+    std::weak_ptr<PipeWriter> voice_writer = writer_;
+    voice_capture_ = std::make_unique<MicrophoneCapture>(
+        std::string{},
+        [voice_writer](const uint8_t* data, size_t size) {
+          if (auto w = voice_writer.lock()) w->Frame(kVoice, data, size);
+        },
+        [](MicrophoneCapture::Error) {}, [](MicrophoneCapture::Error) {});
   }
   if (mode_ == "control" || mode_ == "second-display") lane_->Enable(true);
   Emit({{V("kind"), V("connected")}, {V("mode"), EncodableValue(mode_)}});
@@ -1834,6 +1849,8 @@ void HostSession::Finish(const std::string& error) {
     lane_->Enable(false);
     if (auto controls = std::move(controls_)) controls->Finish();
     audio_.reset();
+    voice_capture_.reset();
+    voice_mode_ = false;
     multiscreen_.reset();
     if (window_capture_) window_capture_->StopAll();
     lane_->SetForward(nullptr);

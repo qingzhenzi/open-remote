@@ -84,6 +84,21 @@ IAudioClient* OpenClient() {
   return ActivateAudio(endpoint.Get());
 }
 
+// Asks the audio engine to exclude this process from the loopback mix on
+// [client] (must run before Initialize). False when unsupported, in which
+// case plain loopback still works.
+bool TryExcludeSelf(IAudioClient* client) {
+  ComPtr<IAudioClient2> client2;
+  if (!client || FAILED(client->QueryInterface(IID_PPV_ARGS(&client2)))) return false;
+  AudioClientProperties properties = {};
+  properties.cbSize = sizeof(AudioClientProperties);
+  properties.bIsOffload = false;
+  properties.eCategory = AudioCategory_Other;
+  properties.ProcessLoopbackParams.TargetProcessId = ::GetCurrentProcessId();
+  properties.ProcessLoopbackParams.LoopbackMode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS;
+  return SUCCEEDED(client2->SetClientProperties(&properties));
+}
+
 constexpr wchar_t kCableAdapter[] = L"VB-Audio Virtual Cable";
 constexpr wchar_t kCableRender[] = L"CABLE Input";
 constexpr wchar_t kCableCapture[] = L"CABLE Output";
@@ -993,7 +1008,8 @@ void MicrophoneCapture::Run() {
 
 // MARK: - Capture
 
-SystemAudioCapture::SystemAudioCapture(Send send) : send_(std::move(send)) {
+SystemAudioCapture::SystemAudioCapture(Send send, bool exclude_self)
+    : send_(std::move(send)), exclude_self_(exclude_self) {
   thread_ = std::thread([this] { Run(); });
 }
 
@@ -1023,6 +1039,9 @@ void SystemAudioCapture::Run() {
     std::unique_ptr<Resampler> resampler;
     bool ok = false;
     if (client) {
+      if (exclude_self_) {
+        AudioLog("loopback exclude-self: %s", TryExcludeSelf(client) ? "on" : "refused, plain loopback");
+      }
       // Prefer the engine converting to 48 kHz stereo float for us.
       WAVEFORMATEXTENSIBLE want = FloatStereo48k();
       HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
@@ -1034,6 +1053,7 @@ void SystemAudioCapture::Run() {
       } else {
         SafeRelease(client);
         client = OpenClient();
+        if (client && exclude_self_) TryExcludeSelf(client);
         if (client && SUCCEEDED(client->GetMixFormat(&mix)) &&
             SUCCEEDED(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2000000, 0, mix,
                                          nullptr))) {
@@ -1119,10 +1139,13 @@ struct RemoteAudioPlayer::Decoder {
   }
 };
 
-RemoteAudioPlayer::RemoteAudioPlayer() : RemoteAudioPlayer(OnMicrophoneStatus{}) {}
+RemoteAudioPlayer::RemoteAudioPlayer() : RemoteAudioPlayer(Target::kSpeakers, OnMicrophoneStatus{}) {}
 
 RemoteAudioPlayer::RemoteAudioPlayer(OnMicrophoneStatus microphone_status)
-    : decoder_(std::make_unique<Decoder>()), microphone_status_(std::move(microphone_status)) {
+    : RemoteAudioPlayer(Target::kVirtualMicrophone, std::move(microphone_status)) {}
+
+RemoteAudioPlayer::RemoteAudioPlayer(Target target, OnMicrophoneStatus microphone_status)
+    : decoder_(std::make_unique<Decoder>()), target_(target), microphone_status_(std::move(microphone_status)) {
   int error = 0;
   decoder_->opus = opus_decoder_create(kRate, kChannels, &error);
   thread_ = std::thread([this] { Run(); });
@@ -1146,7 +1169,9 @@ void RemoteAudioPlayer::Decode(const uint8_t* data, size_t size) {
 }
 
 void RemoteAudioPlayer::Run() {
-  const bool virtual_microphone = static_cast<bool>(microphone_status_);
+  const bool virtual_microphone = target_ == Target::kVirtualMicrophone;
+  bool ready_reported = false;
+  bool failure_reported = false;
   const auto report = [this](MicrophoneStatus state) {
     if (microphone_status_ && !stop_) microphone_status_(state);
   };
@@ -1217,7 +1242,18 @@ void RemoteAudioPlayer::Run() {
     }
     if (mix) ::CoTaskMemFree(mix);
     if (!ok) AudioLog("playback: no output device (%s)", client ? "start failed" : "no client");
-    if (virtual_microphone && ok) report(MicrophoneStatus::kReady);
+    if (ok && microphone_status_) {
+      failure_reported = false;
+      if (virtual_microphone) {
+        report(MicrophoneStatus::kReady);
+      } else if (!ready_reported) {
+        report(MicrophoneStatus::kReady);
+        ready_reported = true;
+      }
+    } else if (!ok && microphone_status_ && !virtual_microphone && !failure_reported) {
+      report(MicrophoneStatus::kFailed);
+      failure_reported = true;
+    }
     auto cable_check = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     auto failure = MicrophoneStatus::kFailed;
     bool primed = false;
@@ -1286,6 +1322,11 @@ void RemoteAudioPlayer::Run() {
     if (virtual_microphone) {
       report(failure);
       return;
+    }
+    if (ready_reported) {
+      report(MicrophoneStatus::kFailed);
+      ready_reported = false;
+      failure_reported = true;
     }
     for (int i = 0; i < 20 && !stop_; ++i) ::Sleep(50);
   }

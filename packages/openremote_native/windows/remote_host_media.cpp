@@ -274,6 +274,24 @@ void HostSession::ReceiveMicrophone(const std::string& kind, const EncodableMap&
 void HostSession::StartMicrophone(uint32_t epoch, bool install_driver) {
   StopMicrophone();
   microphone_epoch_ = epoch;
+  if (voice_mode_) {
+    // Mutual voice call: the viewer's voice plays on the speakers, not
+    // into a virtual microphone. No driver install flow.
+    microphone_ = std::make_unique<RemoteAudioPlayer>(
+        RemoteAudioPlayer::Target::kSpeakers,
+        [weak = weak_from_this(), epoch](auto status) {
+          OnMain([weak, epoch, status] {
+            const auto self = weak.lock();
+            if (!self || self->closed_ || self->microphone_epoch_ != epoch) return;
+            if (status == RemoteAudioPlayer::MicrophoneStatus::kReady) {
+              self->ReportMicrophone(epoch, nullptr);
+            } else {
+              self->ReportMicrophone(epoch, "windows-virtual-device-failed");
+            }
+          });
+        });
+    return;
+  }
   microphone_ = std::make_unique<RemoteAudioPlayer>([weak = weak_from_this(), epoch, install_driver](auto status) {
     OnMain([weak, epoch, install_driver, status] {
       const auto self = weak.lock();

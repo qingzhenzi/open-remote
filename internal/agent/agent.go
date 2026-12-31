@@ -52,7 +52,7 @@ type Config struct {
 	// Voice enables mutual voice calls on top of Minimal: the viewer's
 	// microphone packets play out of the host's physical speakers (never a
 	// virtual mic device), and the host microphone returns on a separate
-	// "voice" track. Only meaningful together with Minimal on Linux.
+	// "voice" track. Only meaningful together with Minimal (Linux/Windows).
 	Voice bool
 }
 

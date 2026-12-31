@@ -65,7 +65,11 @@ class MicrophoneCapture {
 class SystemAudioCapture {
  public:
   using Send = std::function<void(const uint8_t* data, size_t size)>;
-  explicit SystemAudioCapture(Send send);
+  // [exclude_self]: keep this process out of the loopback mix (Windows
+  // process-loopback), so audio rendered by us (voice calls) is never
+  // captured as system audio. Falls back to plain loopback when the
+  // platform refuses.
+  explicit SystemAudioCapture(Send send, bool exclude_self = false);
   ~SystemAudioCapture();  // Stops and joins.
   SystemAudioCapture(const SystemAudioCapture&) = delete;
   SystemAudioCapture& operator=(const SystemAudioCapture&) = delete;
@@ -76,6 +80,7 @@ class SystemAudioCapture {
  private:
   void Run();
   Send send_;
+  bool exclude_self_ = false;
   std::atomic<bool> stop_{false};
   std::atomic<uint64_t> packets_{0};
   std::thread thread_;
@@ -87,9 +92,14 @@ class RemoteAudioPlayer {
   enum class MicrophoneStatus { kReady, kMissing, kDefaultOutput, kFailed };
   using OnMicrophoneStatus = std::function<void(MicrophoneStatus)>;
 
+  enum class Target { kVirtualMicrophone, kSpeakers };
+
   RemoteAudioPlayer();
   // Opens only VB-CABLE. The render thread reports readiness or failure.
   explicit RemoteAudioPlayer(OnMicrophoneStatus microphone_status);
+  // kSpeakers renders on the default output device (voice calls) and
+  // reports readiness or failure through the same callback.
+  RemoteAudioPlayer(Target target, OnMicrophoneStatus microphone_status);
   ~RemoteAudioPlayer();
   RemoteAudioPlayer(const RemoteAudioPlayer&) = delete;
   RemoteAudioPlayer& operator=(const RemoteAudioPlayer&) = delete;
@@ -105,6 +115,7 @@ class RemoteAudioPlayer {
   std::deque<float> pending_;  // Interleaved stereo.
   std::atomic<bool> muted_{false};
   std::atomic<bool> stop_{false};
+  Target target_ = Target::kSpeakers;
   OnMicrophoneStatus microphone_status_;
   std::thread thread_;
 };

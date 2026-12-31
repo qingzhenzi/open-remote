@@ -206,7 +206,9 @@ func main() {
 		if runtime.GOOS == "windows" && *resident && os.Getenv("GOMAXPROCS") == "" && runtime.GOMAXPROCS(0) > 4 {
 			runtime.GOMAXPROCS(4)
 		}
-		err = agent.Run(ctx, agent.Config{Origin: *origin, Resident: *resident, HostKey: appenv.Get("HOST_KEY"), Account: *account, IncludeLoopback: isLocalOrigin(*origin), Codecs: hostio.ParseCodecs(*codecs), PrepareVideo: *prepareVideo, MultiScreen: *multiScreen, WindowRemote: *windowRemote, HardwareH264: *h264Hardware}, os.Stdin, os.Stdout)
+		// This build is the Minimal profile on Windows hosts too: viewing,
+		// control, clipboard, system audio and mutual voice calls only.
+		err = agent.Run(ctx, agent.Config{Origin: *origin, Resident: *resident, HostKey: appenv.Get("HOST_KEY"), Account: *account, IncludeLoopback: isLocalOrigin(*origin), Codecs: hostio.ParseCodecs(*codecs), PrepareVideo: *prepareVideo, MultiScreen: *multiScreen, WindowRemote: *windowRemote, HardwareH264: *h264Hardware, Minimal: runtime.GOOS == "windows", Voice: runtime.GOOS == "windows"}, os.Stdin, os.Stdout)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			_ = json.NewEncoder(os.Stdout).Encode(agent.Event{Kind: "error", Error: err.Error()})
 		}
@@ -224,12 +226,22 @@ func main() {
 		flags := flag.NewFlagSet(command, flag.ExitOnError)
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
 		flags.Parse(args)
-		err = terminal.Run(ctx, *origin, command == "terminal-host", isLocalOrigin(*origin), os.Stdin, os.Stdout)
+		if command == "terminal-host" && runtime.GOOS == "windows" {
+			// Minimal profile (this build): no terminal hosting on Windows.
+			err = errors.New("terminal host disabled in this build")
+		} else {
+			err = terminal.Run(ctx, *origin, command == "terminal-host", isLocalOrigin(*origin), os.Stdin, os.Stdout)
+		}
 	case "files-host":
 		flags := flag.NewFlagSet(command, flag.ExitOnError)
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
 		flags.Parse(args)
-		err = filetransfer.RunFilesHost(ctx, filetransfer.SessionConfig{Origin: *origin, IncludeLoopback: isLocalOrigin(*origin)}, os.Stdin, os.Stdout)
+		if runtime.GOOS == "windows" {
+			// Minimal profile (this build): no file hosting on Windows.
+			err = errors.New("file host disabled in this build")
+		} else {
+			err = filetransfer.RunFilesHost(ctx, filetransfer.SessionConfig{Origin: *origin, IncludeLoopback: isLocalOrigin(*origin)}, os.Stdin, os.Stdout)
+		}
 	case "files-client":
 		flags := flag.NewFlagSet(command, flag.ExitOnError)
 		origin := flags.String("server", "http://127.0.0.1:8080", "signaling origin")
