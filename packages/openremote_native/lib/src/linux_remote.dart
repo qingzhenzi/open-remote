@@ -23,6 +23,12 @@ typedef _Map = Map<String, dynamic>;
 const _windows = MethodChannel('openremote_native/detached');
 const _native = MethodChannel('openremote_native');
 const _mic = MethodChannel('openremote_native/linux_microphone');
+// Last voice/audio settings command sent by the settings page. Forwarded
+// to the helper (which routes it to the capture worker) immediately when
+// a host session exists, and resent to every new host session so the
+// worker applies the user's device choices at session start.
+Map<String, dynamic>? _pendingVoiceConfig;
+
 final _bin = File(Platform.resolvedExecutable).parent.path;
 final _helper = '$_bin/open-remote';
 final _worker = '$_bin/open-remote-linux-worker';
@@ -757,6 +763,13 @@ class _LinuxChannel extends MethodChannel {
         });
       }
       sessions[id] = s;
+    if (host && a['voiceConfig'] is Map) {
+      final cfg = Map<String, dynamic>.from(a['voiceConfig'] as Map);
+      _pendingVoiceConfig = {'kind': 'voice-config', ...cfg};
+    }
+    if (host && _pendingVoiceConfig != null) {
+      s.command(_pendingVoiceConfig!);
+    }
       Timer.run(() => run(s));
       return host ? id : {'id': id, 'textureId': s.texture};
     } on PlatformException {
@@ -813,6 +826,14 @@ class _LinuxChannel extends MethodChannel {
         s?.stop();
       case 'viewerMute':
         s?.muted = a['muted'] == true;
+      case 'voiceConfig':
+        final cfg = Map<String, dynamic>.from(a)..remove('id');
+        final cmd = {'kind': 'voice-config', ...cfg};
+        _pendingVoiceConfig = cmd;
+        for (final sess in sessions.values) {
+          if (sess.host) sess.command(cmd);
+        }
+        return true;
       case 'viewerMicrophone':
         if (s == null || s.microphone == null) {
           throw PlatformException(code: 'invalid_request');

@@ -45,6 +45,19 @@ abstract final class ORRemote {
     }
   }
 
+  /// Linux host voice/audio device choices. Forwarded to the capture
+  /// worker immediately (mid-session hot-apply) and remembered for the
+  /// next host start. No-op on other platforms.
+  static Future<void> setVoiceConfig(Map<String, Object?> config) async {
+    try {
+      await _channel.invokeMethod<void>('voiceConfig', config);
+    } on MissingPluginException {
+      // Not the Linux host: nothing to forward.
+    } on PlatformException {
+      // No host session yet; the config rides along with the next start.
+    }
+  }
+
   static Future<String?> hostMicrophoneSetupIssue() async {
     if (!supported) return null;
     try {
@@ -943,6 +956,7 @@ class ORRemoteHost {
     bool privacy = false,
     bool lockOnEnd = false,
     Map<String, Object>? secondDisplay,
+    Map<String, Object?>? voiceConfig,
   }) async {
     ORRemote._listen();
     final id = await ORRemote._channel.invokeMethod<String>('hostStart', {
@@ -956,6 +970,7 @@ class ORRemoteHost {
       'privacy': privacy,
       'lockOnEnd': lockOnEnd,
       'secondDisplay': ?secondDisplay,
+      'voiceConfig': ?voiceConfig,
     });
     final controller = StreamController<Map<String, Object?>>();
     ORRemote._hosts[id!] = controller;

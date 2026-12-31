@@ -221,6 +221,7 @@ extension LanState on AppState {
           name: device.name,
           privacy: _hostPrivacy,
           lockOnEnd: _hostLockOnEnd,
+          voiceConfig: await loadVoiceConfigWire(),
         );
         if (!valid()) {
           await h.stop();

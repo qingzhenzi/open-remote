@@ -9,6 +9,7 @@ import 'package:openremote_ui/openremote_ui.dart';
 import '../chrome.dart';
 import '../state.dart';
 import '../strings.dart';
+import 'voice_audio_settings.dart';
 
 /// Status text is based on the permission the host actually granted.
 extension IncomingStatus on AppState {
@@ -82,6 +83,7 @@ class ControlledPage extends StatelessWidget {
                         : s.accountDevices,
                   ),
                   ORListGroup(children: rows),
+                  const VoiceAudioSettings(),
                 ],
               ),
             ),
@@ -127,6 +129,7 @@ class ControlledPage extends StatelessWidget {
                       : s.accountDevices,
                 ),
                 ORListGroup(children: rows),
+                const VoiceAudioSettings(),
                 if (m.isMobileLayout) ...[
                   const SizedBox(height: ORSpace.xl),
                   ORButton(

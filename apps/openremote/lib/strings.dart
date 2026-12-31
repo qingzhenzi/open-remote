@@ -1372,6 +1372,16 @@ class S {
   );
   String get micImportZip => _t('选择本地 VBCABLE_Driver_Pack46.zip', 'Choose a local VBCABLE_Driver_Pack46.zip');
   String get micSoundSettings => _t('声音设置', 'Sound settings');
+  String get voiceAudioSettings => _t('通话音频设置', 'Call audio');
+  String get voicePlaybackSink => _t('对方语音播放设备', 'Remote voice playback');
+  String get voiceSystemSink => _t('系统声音跟随设备', 'System audio follows');
+  String get voiceCaptureSources => _t('通话时发送的声音', 'Audio sent during calls');
+  String get voiceDefaultDevice => _t('默认设备', 'Default device');
+  String get voiceAppStreams => _t('正在播放声音的应用', 'Apps playing audio');
+  String get voiceNoSources => _t('未选择任何声音源', 'No audio source selected');
+  String voiceSourceMic(String name) => _t('麦克风 · $name', 'Microphone · $name');
+  String voiceSourceMonitor(String name) => _t('监听 · $name', 'Monitor · $name');
+  String get voiceRefreshDevices => _t('刷新设备', 'Refresh devices');
   String get micWindowsReady => _t('CABLE Input 和 Output 均已启用。', 'Both VB-CABLE endpoints are active.');
   String micSetupProgress(String? progress, {required bool windows}) {
     if (!windows) return _t('正在准备 BlackHole 2ch，请在安装器中确认。', 'Preparing BlackHole 2ch. Confirm in Installer.');

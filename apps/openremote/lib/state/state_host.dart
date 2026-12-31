@@ -213,6 +213,7 @@ extension AppStateHost on AppState {
         name: _effectiveDeviceName(device.name),
         privacy: _hostPrivacy,
         lockOnEnd: _hostLockOnEnd,
+        voiceConfig: await loadVoiceConfigWire(),
       );
     } on PlatformException {
       _hostFailures++;

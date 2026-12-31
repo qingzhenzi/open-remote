@@ -46,7 +46,7 @@ func TestGUIBridge(t *testing.T) {
 			events += "{\"kind\":\"prepare-video\"}\n{\"kind\":\"connected\"}\n{\"kind\":\"keyframe\"}\n"
 		}
 		events += "{\"kind\":\"session-ended\"}\n"
-		if err := dispatchGUI(t.Context(), strings.NewReader(events), &ui, &lockedFrameWriter{w: &agent}, launch); err != nil {
+		if err := dispatchGUI(t.Context(), strings.NewReader(events), &ui, &lockedFrameWriter{w: &agent}, launch, &workerSlot{}); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(ui.String(), "request") || !strings.Contains(ui.String(), "session-ended") ||
@@ -74,7 +74,7 @@ func TestGUIPrewarmOnReady(t *testing.T) {
 	}
 	events := "{\"kind\":\"ready\"}\n{\"kind\":\"request\"}\n{\"kind\":\"prepare-video\"}\n" +
 		"{\"kind\":\"connected\"}\n{\"kind\":\"session-ended\"}\n"
-	if err := dispatchGUI(t.Context(), strings.NewReader(events), &ui, &lockedFrameWriter{w: &agent}, launch); err != nil {
+	if err := dispatchGUI(t.Context(), strings.NewReader(events), &ui, &lockedFrameWriter{w: &agent}, launch, &workerSlot{}); err != nil {
 		t.Fatal(err)
 	}
 	// The prewarmed worker survives the approval request and handles the

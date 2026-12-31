@@ -530,7 +530,7 @@ func RunDesktopAgent(ctx context.Context, cfg Config, probe ProbeReport, launchW
 				_ = writer.writeCommand(hostio.Approval{Mode: "deny"})
 				continue
 			}
-			proc, err := startWorker(ctx, launchWorker, writer)
+			proc, err := startWorker(ctx, launchWorker, writer, nil)
 			if err != nil {
 				log.Printf("linux-host desktop: launch worker failed: %v", err)
 				_ = writer.writeCommand(hostio.Approval{Mode: "deny"})

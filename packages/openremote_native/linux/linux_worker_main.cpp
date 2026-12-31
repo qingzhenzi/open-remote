@@ -268,11 +268,16 @@ class WorkerSession {
           {"appId", json::Str(ev, "appId")},
           {"ok", false},
           {"error", "Linux 端暂不支持快捷启动应用"}});
+    } else if (kind == "voice-config") {
+      HandleVoiceConfig(ev);
     } else if (kind == "microphone-start") {
       // Voice call, viewer -> host: play the viewer's microphone to the
       // physical speakers. On Linux this never creates a virtual mic.
       const int epoch = json::Int(ev, "epoch", 0);
-      std::string target = voice_router_.Active() ? voice_router_.PhysicalSink() : VoiceDefaultSink();
+      std::string target = !voice_settings_.playback_sink.empty()
+                               ? voice_settings_.playback_sink
+                               : voice_router_.Active() ? voice_router_.PhysicalSink()
+                                                         : VoiceDefaultSink();
       if (epoch > 0 && voice_player_.Start(target)) {
         voice_epoch_ = static_cast<uint32_t>(epoch);
         writer_.WriteJson(JsonObject{{"kind", "microphone-ready"}, {"epoch", epoch}});
@@ -327,6 +332,7 @@ class WorkerSession {
     voice_player_.Stop();
     voice_epoch_ = 0;
     voice_capture_.Stop();
+    voice_capture_on_ = false;
     audio_.Stop();
     voice_router_.Teardown();
     ::unsetenv("OPENREMOTE_AUDIO_DEVICE");
@@ -492,22 +498,29 @@ class WorkerSession {
         // lands there, voice playback stays on the physical sink, and the
         // system-audio tap below reads only the virtual sink monitor.
         std::string physical;
-        if (voice_router_.Setup(&physical)) {
+        if (voice_router_.Setup(&physical, voice_settings_.system_sink)) {
           ::setenv("OPENREMOTE_AUDIO_DEVICE", "openremote-system.monitor", 1);
           voice_active_ = true;
         }
       }
-      audio_.Start([this](const uint8_t* data, size_t size) {
+      audio_cb_ = [this](const uint8_t* data, size_t size) {
         writer_.WriteFrame(kFrameAudio, data, size);
-      });
+      };
+      audio_.Start(audio_cb_);
       if (want_voice) {
-        const std::string mic = VoiceDefaultMicSource();
-        if (!mic.empty()) {
-          voice_capture_.Start(mic, [this](const uint8_t* data, size_t size) {
-            writer_.WriteFrame(kFrameVoice, data, size);
-          });
+        voice_cb_ = [this](const uint8_t* data, size_t size) {
+          writer_.WriteFrame(kFrameVoice, data, size);
+        };
+        const auto resolved = ResolveCaptureDevices();
+        if (resolved.second.empty()) {
+          voice_router_.StopAppWatcher();
         } else {
-          std::fprintf(stderr, "openremote voice: no physical microphone source found\n");
+          voice_router_.StartAppWatcher(resolved.second);
+        }
+        if (resolved.first.empty()) {
+          std::fprintf(stderr, "openremote voice: no capture source available\n");
+        } else {
+          voice_capture_on_ = voice_capture_.Start(resolved.first, voice_cb_);
         }
       }
     }
@@ -530,6 +543,94 @@ class WorkerSession {
     });
     writer_.WriteJson(BuildSessionState());
     need_keyframe_.store(true, std::memory_order_release);
+  }
+
+  // Resolves the configured voice capture sources to parec device names.
+  // Application sources resolve to the app-capture combine monitor and
+  // are also returned as stream matches for the router's watcher.
+  std::pair<std::vector<std::string>, std::vector<VoiceAppMatch>> ResolveCaptureDevices() {
+    std::vector<std::string> devices;
+    std::vector<VoiceAppMatch> apps;
+    auto add_device = [&devices](const std::string& d) {
+      if (!d.empty() && std::find(devices.begin(), devices.end(), d) == devices.end()) {
+        devices.push_back(d);
+      }
+    };
+    if (!voice_settings_.has_sources) {
+      add_device(VoiceDefaultMicSource());
+      return {devices, apps};
+    }
+    bool appcap_added = false;
+    for (const auto& src : voice_settings_.sources) {
+      if (src.type == "app") {
+        apps.push_back(VoiceAppMatch{src.app, src.name});
+        if (!appcap_added && voice_router_.EnsureAppCapture()) {
+          add_device("openremote-appcap.monitor");
+          appcap_added = true;
+        }
+      } else if (src.type == "mic") {
+        add_device(src.id.empty() ? VoiceDefaultMicSource() : src.id);
+      } else if (src.type == "monitor" && !src.id.empty()) {
+        add_device(src.id);
+      }
+    }
+    return {devices, apps};
+  }
+
+  // Re-applies the capture side of the voice settings to a live session:
+  // restarts the mixer on the new source set and re-aims the app watcher.
+  void ApplyCaptureConfig() {
+    const auto resolved = ResolveCaptureDevices();
+    if (voice_capture_on_) {
+      voice_capture_.Stop();
+      voice_capture_on_ = !resolved.first.empty() &&
+                          voice_capture_.Start(resolved.first, voice_cb_);
+    }
+    if (resolved.second.empty()) {
+      voice_router_.ReleaseAppCapture();
+    } else {
+      voice_router_.StartAppWatcher(resolved.second);
+    }
+  }
+
+  // User voice/audio settings (device choices). Stored for future sessions
+  // and hot-applied to a live one: capture sources, playback target and
+  // the physical sink mirrored by the system-audio virtual device.
+  void HandleVoiceConfig(const JsonObject& ev) {
+    VoiceSettings cfg = voice_settings_;
+    if (ev.count("playbackSink")) cfg.playback_sink = json::Str(ev, "playbackSink");
+    if (ev.count("systemSink")) cfg.system_sink = json::Str(ev, "systemSink");
+    if (const auto it = ev.find("sources"); it != ev.end()) {
+      cfg.sources.clear();
+      cfg.has_sources = true;
+      if (const auto* arr = it->second.AsArray()) {
+        for (const auto& el : *arr) {
+          if (const auto* obj = el.AsObject()) {
+            cfg.sources.push_back(VoiceSourceCfg{json::Str(*obj, "type"), json::Str(*obj, "id"),
+                                                  json::Str(*obj, "app"), json::Str(*obj, "name")});
+          }
+        }
+      }
+    }
+    voice_settings_ = cfg;
+    if (voice_capture_on_ || voice_player_.Active() || voice_active_) {
+      if (voice_active_ && !cfg.system_sink.empty() &&
+          cfg.system_sink != voice_router_.PhysicalSink()) {
+        if (voice_router_.SetPhysicalSink(cfg.system_sink) && audio_cb_) {
+          audio_.Stop();
+          audio_.Start(audio_cb_);
+        }
+      }
+      if (voice_player_.Active()) {
+        const std::string target = !cfg.playback_sink.empty()
+                                       ? cfg.playback_sink
+                                       : voice_router_.Active() ? voice_router_.PhysicalSink()
+                                                                 : VoiceDefaultSink();
+        voice_player_.SetTarget(target);
+      }
+      ApplyCaptureConfig();
+    }
+    writer_.WriteJson(JsonObject{{"kind", "voice-config-applied"}});
   }
 
   void StopCaptureThread() {
@@ -837,6 +938,22 @@ class WorkerSession {
   VoicePlayer voice_player_;
   uint32_t voice_epoch_ = 0;
   bool voice_active_ = false;
+  bool voice_capture_on_ = false;
+  struct VoiceSourceCfg {
+    std::string type;  // mic | monitor | app
+    std::string id;    // device name for mic/monitor
+    std::string app;   // application.name or process binary for app
+    std::string name;  // optional media.name (window title) for app
+  };
+  struct VoiceSettings {
+    std::string playback_sink;  // "": physical/default sink
+    std::string system_sink;    // "": current default sink at session start
+    std::vector<VoiceSourceCfg> sources;
+    bool has_sources = false;  // false: default microphone only
+  };
+  VoiceSettings voice_settings_;
+  LinuxAudioCapture::Callback audio_cb_;
+  VoiceCapture::Callback voice_cb_;
 
   std::mutex state_mu_;
   std::vector<MonitorInfo> monitors_;

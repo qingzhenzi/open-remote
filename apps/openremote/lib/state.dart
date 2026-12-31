@@ -28,6 +28,7 @@ import 'mock.dart';
 import 'lan_directory.dart';
 import 'network_path.dart';
 import 'strings.dart';
+import 'voice_config.dart';
 import 'logging/app_logger.dart';
 import 'logging/environment.dart' show denied, logSessionStart;
 import 'pages/video_settings.dart' show VideoChoice;
