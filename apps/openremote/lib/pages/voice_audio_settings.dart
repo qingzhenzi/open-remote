@@ -52,6 +52,11 @@ class _VoiceAudioSettingsState extends State<VoiceAudioSettings> {
   bool get _isLinux =>
       defaultTargetPlatform == TargetPlatform.linux && Platform.isLinux;
 
+  bool get _isWindows =>
+      defaultTargetPlatform == TargetPlatform.windows && Platform.isWindows;
+
+  bool get _supported => _isLinux || _isWindows;
+
   @override
   void initState() {
     super.initState();
@@ -95,6 +100,20 @@ class _VoiceAudioSettingsState extends State<VoiceAudioSettings> {
   }
 
   Future<void> _refresh() async {
+    if (_isWindows) {
+      // WASAPI endpoints: playback/system pick a render endpoint, the
+      // source list is capture endpoints. No monitors/app streams here.
+      final outs = await ORRemote.audioOutputs();
+      final ins = await ORRemote.microphoneInputs();
+      if (!mounted) return;
+      setState(() {
+        _sinks = [for (final d in outs) _Device(d.uid, d.name)];
+        _mics = [for (final d in ins) _Device(d.uid, d.name)];
+        _monitors = const [];
+        _apps = const [];
+      });
+      return;
+    }
     List<_Device> devices(List<dynamic> rows) => [
       for (final row in rows)
         if (row is Map && row['name'] is String)
@@ -213,7 +232,7 @@ class _VoiceAudioSettingsState extends State<VoiceAudioSettings> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_isLinux) return const SizedBox.shrink();
+    if (!_supported) return const SizedBox.shrink();
     final s = S.of(context);
     final t = context.or.text;
     if (!_loaded) return const SizedBox.shrink();

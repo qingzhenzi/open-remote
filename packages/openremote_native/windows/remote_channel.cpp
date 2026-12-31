@@ -479,6 +479,16 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
           EncodableMap{{V("uid"), EncodableValue(device.uid)}, {V("name"), EncodableValue(device.name)}}));
     }
     result->Success(EncodableValue(std::move(devices)));
+  } else if (method == "audioOutputs") {
+    flutter::EncodableList devices;
+    for (const auto& device : ListOutputDevices()) {
+      devices.push_back(EncodableValue(
+          EncodableMap{{V("uid"), EncodableValue(device.uid)}, {V("name"), EncodableValue(device.name)}}));
+    }
+    result->Success(EncodableValue(std::move(devices)));
+  } else if (method == "voiceConfig") {
+    for (auto& [id, session] : hosts_) session->ApplyVoiceConfig(args);
+    result->Success();
   } else if (method == "viewerScreenshot") {
     auto it = viewers_.find(id);
     if (it == viewers_.end()) {
@@ -536,6 +546,9 @@ void RemoteChannel::Handle(const flutter::MethodCall<EncodableValue>& call,
     const std::string sid = NewId();
     auto session = std::make_shared<HostSession>(sink("hostEvent", sid, false), json::Bool(args, "privacy"),
                                                  json::Bool(args, "lockOnEnd"));
+    if (const auto* voice_config = json::Map(args, "voiceConfig")) {
+      session->ApplyVoiceConfig(*voice_config);
+    }
     if (!session->Start(server, token, device, name, display)) {
       result->Error("start_failed");
       return;

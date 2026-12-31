@@ -30,6 +30,7 @@ struct MicrophoneInputDevice {
 
 // Active Windows capture endpoints, sorted by display name.
 std::vector<MicrophoneInputDevice> ListMicrophoneInputs();
+std::vector<MicrophoneInputDevice> ListOutputDevices();
 
 // Captures a local WASAPI microphone (system default when [input_uid] is empty)
 // and hands 20 ms 48 kHz stereo Opus packets (48 kbps) to [on_packet].
@@ -69,7 +70,8 @@ class SystemAudioCapture {
   // process-loopback), so audio rendered by us (voice calls) is never
   // captured as system audio. Falls back to plain loopback when the
   // platform refuses.
-  explicit SystemAudioCapture(Send send, bool exclude_self = false);
+  explicit SystemAudioCapture(Send send, bool exclude_self = false,
+                              std::string endpoint_uid = {});
   ~SystemAudioCapture();  // Stops and joins.
   SystemAudioCapture(const SystemAudioCapture&) = delete;
   SystemAudioCapture& operator=(const SystemAudioCapture&) = delete;
@@ -81,6 +83,7 @@ class SystemAudioCapture {
   void Run();
   Send send_;
   bool exclude_self_ = false;
+  std::string endpoint_uid_;
   std::atomic<bool> stop_{false};
   std::atomic<uint64_t> packets_{0};
   std::thread thread_;
@@ -99,7 +102,8 @@ class RemoteAudioPlayer {
   explicit RemoteAudioPlayer(OnMicrophoneStatus microphone_status);
   // kSpeakers renders on the default output device (voice calls) and
   // reports readiness or failure through the same callback.
-  RemoteAudioPlayer(Target target, OnMicrophoneStatus microphone_status);
+  RemoteAudioPlayer(Target target, OnMicrophoneStatus microphone_status,
+                    std::string endpoint_uid = {});
   ~RemoteAudioPlayer();
   RemoteAudioPlayer(const RemoteAudioPlayer&) = delete;
   RemoteAudioPlayer& operator=(const RemoteAudioPlayer&) = delete;
@@ -116,6 +120,7 @@ class RemoteAudioPlayer {
   std::atomic<bool> muted_{false};
   std::atomic<bool> stop_{false};
   Target target_ = Target::kSpeakers;
+  std::string endpoint_uid_;
   OnMicrophoneStatus microphone_status_;
   std::thread thread_;
 };

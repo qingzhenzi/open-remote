@@ -1140,21 +1140,13 @@ void HostSession::ActivateCapture(const EncodableMap& event) {
     std::weak_ptr<PipeWriter> sound_writer = writer_;
     // In voice mode the loopback excludes this process, so the viewer's
     // voice rendered on the speakers never enters the system-audio track.
+    audio_send_ = [sound_writer](const uint8_t* data, size_t size) {
+      if (auto w = sound_writer.lock()) w->Frame(kAudio, data, size);
+    };
     audio_ = std::make_unique<SystemAudioCapture>(
-        [sound_writer](const uint8_t* data, size_t size) {
-          if (auto w = sound_writer.lock()) w->Frame(kAudio, data, size);
-        },
-        voice_mode_);
+        audio_send_, voice_mode_ && voice_system_uid_.empty(), voice_system_uid_);
   }
-  if (voice_mode_ && !voice_capture_) {
-    std::weak_ptr<PipeWriter> voice_writer = writer_;
-    voice_capture_ = std::make_unique<MicrophoneCapture>(
-        std::string{},
-        [voice_writer](const uint8_t* data, size_t size) {
-          if (auto w = voice_writer.lock()) w->Frame(kVoice, data, size);
-        },
-        [](MicrophoneCapture::Error) {}, [](MicrophoneCapture::Error) {});
-  }
+  if (voice_mode_ && !voice_capture_) StartVoiceCapture();
   if (mode_ == "control" || mode_ == "second-display") lane_->Enable(true);
   Emit({{V("kind"), V("connected")}, {V("mode"), EncodableValue(mode_)}});
   if (!second_display_.empty()) {

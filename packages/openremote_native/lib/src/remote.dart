@@ -29,6 +29,22 @@ abstract final class ORRemote {
           defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.linux);
 
+  static Future<List<({String uid, String name})>> audioOutputs() async {
+    if (!microphoneSupported) return [];
+    try {
+      final devices = await _channel.invokeListMethod<Object?>('audioOutputs');
+      return [
+        for (final device in devices ?? const [])
+          if (device case {'uid': final String uid, 'name': final String name})
+            (uid: uid, name: name),
+      ];
+    } on MissingPluginException {
+      return [];
+    } on PlatformException {
+      return [];
+    }
+  }
+
   static Future<List<({String uid, String name})>> microphoneInputs() async {
     if (!microphoneSupported) return [];
     try {

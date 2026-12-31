@@ -277,19 +277,7 @@ void HostSession::StartMicrophone(uint32_t epoch, bool install_driver) {
   if (voice_mode_) {
     // Mutual voice call: the viewer's voice plays on the speakers, not
     // into a virtual microphone. No driver install flow.
-    microphone_ = std::make_unique<RemoteAudioPlayer>(
-        RemoteAudioPlayer::Target::kSpeakers,
-        [weak = weak_from_this(), epoch](auto status) {
-          OnMain([weak, epoch, status] {
-            const auto self = weak.lock();
-            if (!self || self->closed_ || self->microphone_epoch_ != epoch) return;
-            if (status == RemoteAudioPlayer::MicrophoneStatus::kReady) {
-              self->ReportMicrophone(epoch, nullptr);
-            } else {
-              self->ReportMicrophone(epoch, "windows-virtual-device-failed");
-            }
-          });
-        });
+    RestartVoicePlayback();
     return;
   }
   microphone_ = std::make_unique<RemoteAudioPlayer>([weak = weak_from_this(), epoch, install_driver](auto status) {
@@ -346,6 +334,62 @@ void HostSession::ReportMicrophone(uint32_t epoch, const char* error) {
 void HostSession::StopMicrophone() {
   microphone_epoch_ = 0;
   microphone_.reset();
+}
+
+void HostSession::RestartVoicePlayback() {
+  const uint32_t epoch = microphone_epoch_;
+  microphone_.reset();
+  microphone_ = std::make_unique<RemoteAudioPlayer>(
+      RemoteAudioPlayer::Target::kSpeakers,
+      [weak = weak_from_this(), epoch](auto status) {
+        OnMain([weak, epoch, status] {
+          const auto self = weak.lock();
+          if (!self || self->closed_ || self->microphone_epoch_ != epoch) return;
+          if (status == RemoteAudioPlayer::MicrophoneStatus::kReady) {
+            self->ReportMicrophone(epoch, nullptr);
+          } else {
+            self->ReportMicrophone(epoch, "windows-virtual-device-failed");
+          }
+        });
+      },
+      voice_playback_uid_);
+}
+
+void HostSession::StartVoiceCapture() {
+  voice_capture_.reset();
+  if (!voice_mic_wanted_) return;
+  std::weak_ptr<PipeWriter> voice_writer = writer_;
+  voice_capture_ = std::make_unique<MicrophoneCapture>(
+      voice_mic_uid_,
+      [voice_writer](const uint8_t* data, size_t size) {
+        if (auto w = voice_writer.lock()) w->Frame(channel_internal::kVoice, data, size);
+      },
+      [](MicrophoneCapture::Error) {}, [](MicrophoneCapture::Error) {});
+}
+
+void HostSession::ApplyVoiceConfig(const flutter::EncodableMap& config) {
+  if (json::Field(config, "playbackSink")) voice_playback_uid_ = json::Str(config, "playbackSink");
+  if (json::Field(config, "systemSink")) voice_system_uid_ = json::Str(config, "systemSink");
+  if (const auto* field = json::Field(config, "sources")) {
+    if (const auto* list = std::get_if<flutter::EncodableList>(field)) {
+      voice_mic_wanted_ = false;
+      voice_mic_uid_.clear();
+      for (const auto& item : *list) {
+        const auto* source = std::get_if<flutter::EncodableMap>(&item);
+        if (!source || json::Str(*source, "type") != "mic") continue;
+        voice_mic_uid_ = json::Str(*source, "id");
+        voice_mic_wanted_ = true;
+        break;
+      }
+    }
+  }
+  if (voice_mode_ && voice_capture_) StartVoiceCapture();
+  if (voice_mode_ && microphone_) RestartVoicePlayback();
+  if (audio_ && audio_send_) {
+    audio_.reset();
+    audio_ = std::make_unique<SystemAudioCapture>(
+        audio_send_, voice_mode_ && voice_system_uid_.empty(), voice_system_uid_);
+  }
 }
 
 void HostSession::PrepareCodec(const EncodableMap& event) {

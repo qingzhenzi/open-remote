@@ -77,6 +77,11 @@ class HostSession : public std::enable_shared_from_this<HostSession> {
   void StartMicrophone(uint32_t epoch, bool install_driver);
   void ReportMicrophone(uint32_t epoch, const char* error);
   void StopMicrophone();
+  void RestartVoicePlayback();
+  void StartVoiceCapture();
+ public:
+  void ApplyVoiceConfig(const flutter::EncodableMap& config);
+ private:
   void PrepareCapture(const flutter::EncodableMap& event);
   void StartPreparedCapture();
   void CreateExtension();
@@ -113,6 +118,13 @@ class HostSession : public std::enable_shared_from_this<HostSession> {
   // the viewer's voice rendered on the speakers instead of VB-CABLE.
   std::unique_ptr<MicrophoneCapture> voice_capture_;
   bool voice_mode_ = false;
+  // Voice settings (endpoint ids from the settings page; empty = system
+  // default). Applied live by ApplyVoiceConfig.
+  std::string voice_mic_uid_;
+  std::string voice_playback_uid_;
+  std::string voice_system_uid_;
+  bool voice_mic_wanted_ = true;
+  SystemAudioCapture::Send audio_send_;
   std::unique_ptr<RemoteAudioPlayer> microphone_;
   uint32_t microphone_epoch_ = 0;
   bool microphone_allowed_ = false;

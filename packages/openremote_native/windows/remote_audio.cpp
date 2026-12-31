@@ -13,6 +13,33 @@
 #endif
 #include <windows.h>
 #include <audioclient.h>
+#if __has_include(<audioclientactivationparams.h>)
+#include <audioclientactivationparams.h>
+#else
+// Windows 10 SDKs before 20348 lack the process-loopback activation
+// header; these definitions match its ABI exactly.
+typedef enum PROCESS_LOOPBACK_MODE {
+  PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE = 0,
+  PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE = 1,
+} PROCESS_LOOPBACK_MODE;
+typedef enum AUDIOCLIENT_ACTIVATION_TYPE {
+  AUDIOCLIENT_ACTIVATION_TYPE_DEFAULT = 0,
+  AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK = 1,
+} AUDIOCLIENT_ACTIVATION_TYPE;
+typedef struct AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+  DWORD TargetProcessId;
+  PROCESS_LOOPBACK_MODE ProcessLoopbackMode;
+} AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS;
+typedef struct AUDIOCLIENT_ACTIVATION_PARAMS {
+  AUDIOCLIENT_ACTIVATION_TYPE ActivationType;
+  union {
+    AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS ProcessLoopbackParams;
+  };
+} AUDIOCLIENT_ACTIVATION_PARAMS;
+#endif
+#ifndef VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK
+#define VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK L"VAD\\Process_Loopback"
+#endif
 #include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <mmreg.h>
@@ -84,19 +111,81 @@ IAudioClient* OpenClient() {
   return ActivateAudio(endpoint.Get());
 }
 
-// Asks the audio engine to exclude this process from the loopback mix on
-// [client] (must run before Initialize). False when unsupported, in which
-// case plain loopback still works.
-bool TryExcludeSelf(IAudioClient* client) {
-  ComPtr<IAudioClient2> client2;
-  if (!client || FAILED(client->QueryInterface(IID_PPV_ARGS(&client2)))) return false;
-  AudioClientProperties properties = {};
-  properties.cbSize = sizeof(AudioClientProperties);
-  properties.bIsOffload = false;
-  properties.eCategory = AudioCategory_Other;
-  properties.ProcessLoopbackParams.TargetProcessId = ::GetCurrentProcessId();
-  properties.ProcessLoopbackParams.LoopbackMode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS;
-  return SUCCEEDED(client2->SetClientProperties(&properties));
+// Opens the render endpoint with the given WASAPI id (UTF-8), or null
+// when the id is empty/unknown. Used by the voice settings page.
+IAudioClient* OpenClientFor(const std::string& uid) {
+  if (uid.empty()) return nullptr;
+  const auto devices = AudioDevices();
+  if (!devices) return nullptr;
+  ComPtr<IMMDevice> endpoint;
+  if (FAILED(devices->GetDevice(channel_internal::Wide(uid).c_str(), &endpoint))) return nullptr;
+  return ActivateAudio(endpoint.Get());
+}
+
+// Opens a process-loopback capture client that renders every process
+// except this one (see Microsoft's ApplicationLoopback sample). The
+// returned client still needs the usual loopback Initialize. Nullptr on
+// platforms without the API; callers fall back to endpoint loopback.
+struct ProcessLoopbackActivator final : IActivateAudioInterfaceCompletionHandler {
+  HANDLE done = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  ComPtr<IAudioClient> client;
+  HRESULT result = E_FAIL;
+  std::atomic<long> refs{1};
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** obj) override {
+    if (!obj) return E_POINTER;
+    if (iid == __uuidof(IUnknown) || iid == __uuidof(IActivateAudioInterfaceCompletionHandler)) {
+      *obj = static_cast<IActivateAudioInterfaceCompletionHandler*>(this);
+      AddRef();
+      return S_OK;
+    }
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const long left = --refs;
+    if (left == 0) delete this;
+    return static_cast<ULONG>(left);
+  }
+  HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation* operation) override {
+    IUnknown* unk = nullptr;
+    if (operation && SUCCEEDED(operation->GetActivateResult(&result, &unk)) && SUCCEEDED(result) && unk) {
+      unk->QueryInterface(IID_PPV_ARGS(&client));
+    }
+    if (unk) unk->Release();
+    ::SetEvent(done);
+    return S_OK;
+  }
+  ~ProcessLoopbackActivator() {
+    if (done) ::CloseHandle(done);
+  }
+};
+
+IAudioClient* OpenProcessLoopbackExcludingSelf() {
+  AUDIOCLIENT_ACTIVATION_PARAMS params = {};
+  params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
+  params.ProcessLoopbackParams.TargetProcessId = ::GetCurrentProcessId();
+  params.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
+  PROPVARIANT activate = {};
+  activate.vt = VT_BLOB;
+  activate.blob.cbSize = sizeof(params);
+  activate.blob.pBlobData = reinterpret_cast<BYTE*>(&params);
+  auto* activator = new ProcessLoopbackActivator();
+  ComPtr<IActivateAudioInterfaceAsyncOperation> operation;
+  const HRESULT hr = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+                                                  __uuidof(IAudioClient), &activate, activator,
+                                                  &operation);
+  if (FAILED(hr)) {
+    activator->Release();
+    return nullptr;
+  }
+  if (::WaitForSingleObject(activator->done, 3000) != WAIT_OBJECT_0) {
+    activator->Release();
+    return nullptr;
+  }
+  IAudioClient* client = activator->client.Detach();
+  activator->Release();
+  return client;
 }
 
 constexpr wchar_t kCableAdapter[] = L"VB-Audio Virtual Cable";
@@ -547,7 +636,7 @@ const char* VirtualMicrophoneIssue() {
   return issue;
 }
 
-std::vector<MicrophoneInputDevice> ListMicrophoneInputs() {
+std::vector<MicrophoneInputDevice> ListEndpoints(EDataFlow flow) {
   std::vector<MicrophoneInputDevice> result;
   const HRESULT apartment = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return result;
@@ -561,7 +650,7 @@ std::vector<MicrophoneInputDevice> ListMicrophoneInputs() {
     ComPtr<IMMDeviceCollection> endpoints;
     UINT count = 0;
     if (devices &&
-        SUCCEEDED(devices->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &endpoints)) &&
+        SUCCEEDED(devices->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &endpoints)) &&
         SUCCEEDED(endpoints->GetCount(&count))) {
       for (UINT index = 0; index < count; ++index) {
         ComPtr<IMMDevice> endpoint;
@@ -588,6 +677,10 @@ std::vector<MicrophoneInputDevice> ListMicrophoneInputs() {
   if (SUCCEEDED(apartment)) ::CoUninitialize();
   return result;
 }
+
+std::vector<MicrophoneInputDevice> ListMicrophoneInputs() { return ListEndpoints(eCapture); }
+
+std::vector<MicrophoneInputDevice> ListOutputDevices() { return ListEndpoints(eRender); }
 
 // MARK: - Microphone Capture
 
@@ -1008,8 +1101,10 @@ void MicrophoneCapture::Run() {
 
 // MARK: - Capture
 
-SystemAudioCapture::SystemAudioCapture(Send send, bool exclude_self)
-    : send_(std::move(send)), exclude_self_(exclude_self) {
+SystemAudioCapture::SystemAudioCapture(Send send, bool exclude_self,
+                                       std::string endpoint_uid)
+    : send_(std::move(send)), exclude_self_(exclude_self),
+      endpoint_uid_(std::move(endpoint_uid)) {
   thread_ = std::thread([this] { Run(); });
 }
 
@@ -1031,17 +1126,26 @@ void SystemAudioCapture::Run() {
   std::vector<float> stereo;
   std::vector<uint8_t> packet(1500);
   // Reopens when the default device changes or goes away.
+  const auto open_client = [this]() -> IAudioClient* {
+    // An explicitly chosen endpoint is captured with plain endpoint
+    // loopback; process exclusion only applies to the default path.
+    if (!endpoint_uid_.empty()) {
+      if (IAudioClient* chosen = OpenClientFor(endpoint_uid_)) return chosen;
+    }
+    if (exclude_self_) {
+      if (IAudioClient* loopback = OpenProcessLoopbackExcludingSelf()) return loopback;
+      AudioLog("loopback exclude-self refused, plain endpoint loopback");
+    }
+    return OpenClient();
+  };
   while (!stop_) {
-    IAudioClient* client = OpenClient();
+    IAudioClient* client = open_client();
     IAudioCaptureClient* capture = nullptr;
     WAVEFORMATEX* mix = nullptr;
     SampleFormat format;
     std::unique_ptr<Resampler> resampler;
     bool ok = false;
     if (client) {
-      if (exclude_self_) {
-        AudioLog("loopback exclude-self: %s", TryExcludeSelf(client) ? "on" : "refused, plain loopback");
-      }
       // Prefer the engine converting to 48 kHz stereo float for us.
       WAVEFORMATEXTENSIBLE want = FloatStereo48k();
       HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
@@ -1052,8 +1156,7 @@ void SystemAudioCapture::Run() {
         format = SampleFormat::Of(&want.Format);
       } else {
         SafeRelease(client);
-        client = OpenClient();
-        if (client && exclude_self_) TryExcludeSelf(client);
+        client = open_client();
         if (client && SUCCEEDED(client->GetMixFormat(&mix)) &&
             SUCCEEDED(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2000000, 0, mix,
                                          nullptr))) {
@@ -1144,8 +1247,10 @@ RemoteAudioPlayer::RemoteAudioPlayer() : RemoteAudioPlayer(Target::kSpeakers, On
 RemoteAudioPlayer::RemoteAudioPlayer(OnMicrophoneStatus microphone_status)
     : RemoteAudioPlayer(Target::kVirtualMicrophone, std::move(microphone_status)) {}
 
-RemoteAudioPlayer::RemoteAudioPlayer(Target target, OnMicrophoneStatus microphone_status)
-    : decoder_(std::make_unique<Decoder>()), target_(target), microphone_status_(std::move(microphone_status)) {
+RemoteAudioPlayer::RemoteAudioPlayer(Target target, OnMicrophoneStatus microphone_status,
+                                     std::string endpoint_uid)
+    : decoder_(std::make_unique<Decoder>()), target_(target),
+      endpoint_uid_(std::move(endpoint_uid)), microphone_status_(std::move(microphone_status)) {
   int error = 0;
   decoder_->opus = opus_decoder_create(kRate, kChannels, &error);
   thread_ = std::thread([this] { Run(); });
@@ -1204,7 +1309,13 @@ void RemoteAudioPlayer::Run() {
     }
   }
   ScopedCableMicrophoneDefault default_input(devices.Get());
-  const auto open = [&] { return virtual_microphone ? ActivateAudio(cable_input.Get()) : OpenClient(); };
+  const auto open = [&]() -> IAudioClient* {
+    if (virtual_microphone) return ActivateAudio(cable_input.Get());
+    if (!endpoint_uid_.empty()) {
+      if (IAudioClient* chosen = OpenClientFor(endpoint_uid_)) return chosen;
+    }
+    return OpenClient();
+  };
   std::vector<float> chunk;
   std::vector<float> converted;
   while (!stop_) {

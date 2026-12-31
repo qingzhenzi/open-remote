@@ -100,6 +100,13 @@ extension AppStateHost on AppState {
     LanPeer? peer,
     int? port,
   }) async {
+    // Minimal profile (this build): Windows/Linux hosts never approve
+    // remote power operations; the viewer gets a deny.
+    if ((tool == HostTool.shutdown || tool == HostTool.restart) &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.linux)) {
+      return false;
+    }
     if (_disposed || _quitting || !deadline.isAfter(DateTime.now())) {
       return false;
     }

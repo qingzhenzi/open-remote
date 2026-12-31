@@ -110,6 +110,10 @@ class DeviceToolsRuntime {
   }
 
   Future<void> localPower(String op, bool Function() current) async {
+    // Minimal profile (this build): no remote power operations here.
+    if (Platform.isWindows || Platform.isLinux) {
+      throw const ORClientFailure(ORClientFailure.invalidRequest);
+    }
     final helper = await OpenRemoteNative.helperInfo();
     if (helper == null ||
         !current() ||
