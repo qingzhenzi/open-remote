@@ -358,7 +358,7 @@ void HostSession::RestartVoicePlayback() {
 void HostSession::StartVoiceCapture() {
   voice_capture_.reset();
   if (!voice_mic_wanted_) return;
-  std::weak_ptr<PipeWriter> voice_writer = writer_;
+  std::weak_ptr<channel_internal::PipeWriter> voice_writer = writer_;
   voice_capture_ = std::make_unique<MicrophoneCapture>(
       voice_mic_uid_,
       [voice_writer](const uint8_t* data, size_t size) {

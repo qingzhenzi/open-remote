@@ -116,7 +116,8 @@ std::string ClipboardText() {
   if (!text) return {};
   const size_t count = (std::min)(::GlobalSize(memory) / sizeof(wchar_t), kTextLimit + 1);
   const auto end = std::wmemchr(text, L'\0', count);
-  const std::string result = end ? Utf8(std::wstring(text, end)) : std::string();
+  const std::string result =
+      end ? Utf8(std::wstring(text, static_cast<size_t>(end - text))) : std::string();
   ::GlobalUnlock(memory);
   return result.size() <= kTextLimit ? result : std::string();
 }

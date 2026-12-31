@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "remote_audio.h"
 #include "remote_channel_internal.h"
 #include "remote_desk_shadow.h"
 #include "remote_media.h"
