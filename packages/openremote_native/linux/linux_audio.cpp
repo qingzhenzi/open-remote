@@ -82,8 +82,17 @@ std::string FindExecutable(const char* name) {
   return {};
 }
 
+// Capture device for the system-audio tap. Voice mode sets
+// OPENREMOTE_AUDIO_DEVICE to the virtual sink monitor so system audio
+// never includes the voice playback lane; otherwise the default monitor.
+std::string AudioCaptureDevice() {
+  if (const char* env = std::getenv("OPENREMOTE_AUDIO_DEVICE"); env && *env) return env;
+  return "@DEFAULT_MONITOR@";
+}
+
 // Spawns parec (PulseAudio / PipeWire-pulse) or pw-cat (PipeWire) outputting 48kHz stereo s16le PCM.
 bool SpawnAudioReader(pid_t& out_pid, int& out_fd, std::string& out_tool) {
+  const std::string device = AudioCaptureDevice();
   std::string prog;
   std::vector<std::string> args;
   if (const std::string parec = FindExecutable("parec"); !parec.empty()) {
@@ -97,7 +106,7 @@ bool SpawnAudioReader(pid_t& out_pid, int& out_fd, std::string& out_tool) {
         "--channels=2",
         "--latency-msec=20",
         "--process-time-msec=10",
-        "--device=@DEFAULT_MONITOR@",
+        "--device=" + device,
     };
   } else if (const std::string pw = FindExecutable("pw-cat"); !pw.empty()) {
     prog = pw;
@@ -116,8 +125,17 @@ bool SpawnAudioReader(pid_t& out_pid, int& out_fd, std::string& out_tool) {
         "2",
         "-P",
         "stream.capture.sink=true",
-        "-",
     };
+    if (device != "@DEFAULT_MONITOR@") {
+      std::string sink = device;
+      constexpr std::string_view suffix = ".monitor";
+      if (sink.size() > suffix.size() && sink.compare(sink.size() - suffix.size(), suffix.size(), suffix) == 0) {
+        sink.resize(sink.size() - suffix.size());
+      }
+      args.push_back("--target");
+      args.push_back(sink);
+    }
+    args.push_back("-");
   } else {
     return false;
   }

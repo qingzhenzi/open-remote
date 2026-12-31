@@ -137,6 +137,16 @@ func (m *routeMedia) audio(pc *webrtc.PeerConnection, data []byte) {
 	}
 }
 
+// voice forwards the host microphone lane under its own frame kind so the
+// client can keep it distinct from system audio (same playback sink).
+func (m *routeMedia) voice(pc *webrtc.PeerConnection, data []byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if pc != nil && pc == m.active {
+		m.out.write(hostio.Voice, data)
+	}
+}
+
 // Only forward data from the active peer.
 func (m *routeMedia) withActive(pc *webrtc.PeerConnection, apply func()) {
 	m.mu.Lock()

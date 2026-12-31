@@ -188,8 +188,9 @@ func main() {
 						MultiScreen: *multiScreen, WindowRemote: *windowRemote,
 						HardwareH264: *h264Hardware,
 						// Minimal profile (this build): viewing, control,
-						// clipboard and audio only.
+						// clipboard, system audio and mutual voice calls.
 						Minimal: true,
+						Voice:   true,
 					}
 					err = linuxhost.RunGUIAgent(ctx, cfg, os.Stdin, os.Stdout, linuxhost.ExecWorkerLauncher(path))
 				}

@@ -30,6 +30,7 @@ constexpr uint8_t kFrameClipboard = 4;
 constexpr uint8_t kFrameVideoAV1 = 5;
 constexpr uint8_t kFrameClipboardRich = 6;
 constexpr uint8_t kFrameVideoColor = 7;
+constexpr uint8_t kFrameVoice = 13;  // Mirrors hostio.Voice (host mic -> viewer).
 
 struct JsonValue;
 using JsonObject = std::map<std::string, JsonValue>;

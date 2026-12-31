@@ -671,6 +671,11 @@ func (s *hostSession) handleMediaFrame(frame hostio.Frame) error {
 			return nil
 		}
 		err = s.audio.WriteSample(media.Sample{Data: frame.Data, Duration: 20 * time.Millisecond})
+	} else if frame.Kind == hostio.Voice && s.voice != nil {
+		if s.mediaPaused {
+			return nil
+		}
+		err = s.voice.WriteSample(media.Sample{Data: frame.Data, Duration: 20 * time.Millisecond})
 	} else if frame.Kind == hostio.Clipboard && s.clipboard != nil && s.clipboard.ReadyState() == webrtc.DataChannelStateOpen {
 		if _, valid := hostio.ParseClipboard(frame.Data, true); valid {
 			_ = s.clipboard.SendText(string(frame.Data))

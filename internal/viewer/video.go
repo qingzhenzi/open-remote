@@ -721,6 +721,10 @@ func receive(pc *webrtc.PeerConnection, track *webrtc.TrackRemote, output *route
 			}
 		}, output.noteAssemble)
 	case webrtc.MimeTypeOpus:
-		receiveOpus(track, func(data []byte) { output.audio(pc, data) })
+		if track.ID() == "voice" {
+			receiveOpus(track, func(data []byte) { output.voice(pc, data) })
+		} else {
+			receiveOpus(track, func(data []byte) { output.audio(pc, data) })
+		}
 	}
 }

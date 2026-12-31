@@ -548,21 +548,23 @@ class _Session {
           'kind': 1,
           'bytes': Uint8List.sublistView(data, 5),
         });
-      } else if (kind == 1 || kind == 2 && !muted) {
+      } else if (kind == 1 || (kind == 2 || kind == 13) && !muted) {
         // The native lanes preserve order independently. Never block the
         // viewer pipe on a slow audio sink, nor queue a full second of video.
+        // Kind 13 is the host voice lane; it shares the audio playback lane
+        // (same speakers) but stays a distinct capture at the host.
         final lane = kind == 1 ? _video : _audio;
         while (lane.isNotEmpty && lane.first.isCompleted) {
           lane.removeFirst();
         }
         if (lane.length >= 6) {
-          if (kind == 2) continue;
+          if (kind == 2 || kind == 13) continue;
           await lane.removeFirst().future;
         }
         if (stopped) return;
         final done = Completer<void>();
         lane.add(done);
-        unawaited(_submit(kind, data, done));
+        unawaited(_submit(kind == 13 ? 2 : kind, data, done));
       }
     }
   }

@@ -236,7 +236,7 @@ func (s *hostSession) codecTrackAccepted(answer *webrtc.SessionDescription, code
 }
 
 func (s *hostSession) videoEvent(kind, codec string) Event {
-	return Event{Kind: kind, Codec: codec, Mode: s.approved.Mode, Account: s.approved.Account, Audio: s.approved.Audio, Clipboard: s.approved.Clipboard,
+	return Event{Kind: kind, Codec: codec, Mode: s.approved.Mode, Account: s.approved.Account, Audio: s.approved.Audio, Voice: s.voiceAllowed, Clipboard: s.approved.Clipboard,
 		Profile: s.approved.Profile, Width: s.profile.Width, Height: s.profile.Height, FPS: s.profile.FPS, Bitrate: s.rateBaseline}
 }
 

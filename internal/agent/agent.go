@@ -49,6 +49,11 @@ type Config struct {
 	// transfer reception, microphone, gamepad, app launch and unlock channels
 	// stay disabled even if the viewer requests them.
 	Minimal bool
+	// Voice enables mutual voice calls on top of Minimal: the viewer's
+	// microphone packets play out of the host's physical speakers (never a
+	// virtual mic device), and the host microphone returns on a separate
+	// "voice" track. Only meaningful together with Minimal on Linux.
+	Voice bool
 }
 
 type Registration struct {
@@ -95,6 +100,7 @@ type Event struct {
 	Mode            string                   `json:"mode,omitempty"`
 	ViewOnly        *bool                    `json:"viewOnly,omitempty"`
 	Audio           bool                     `json:"audio,omitempty"`
+	Voice           bool                     `json:"voice,omitempty"`
 	Epoch           uint32                   `json:"epoch,omitempty"`
 	InstallDriver   bool                     `json:"installDriver,omitempty"`
 	Packet          []byte                   `json:"packet,omitempty"`
@@ -168,6 +174,8 @@ type hostSession struct {
 	activePeer     atomic.Pointer[webrtc.PeerConnection]
 	video          *webrtc.TrackLocalStaticSample
 	audio          *webrtc.TrackLocalStaticSample
+	voice          *webrtc.TrackLocalStaticSample
+	voiceAllowed   bool
 	micAllowed     bool
 	microphone     *hostMicrophone
 	gamepadAllowed bool
@@ -749,19 +757,22 @@ readApproval:
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s := &hostSession{
-		heartbeat:      w.heartbeat,
-		ctx:            ctx,
-		config:         config,
-		events:         events,
-		frames:         frames,
-		localFail:      localFailure,
-		messages:       messages,
-		signalFail:     signalFailure,
-		approved:       approved,
-		startupAt:      startupAt,
-		startup:        hostio.StartupTiming{ApprovalSent: approvalSent, Accepted: acceptedAt},
-		clipboardV2:    approval.ClipboardV2 && approved.Clipboard,
-		micAllowed:     approval.Microphone && approved.Mode == sigproto.ModeControl && !config.Minimal,
+		heartbeat:   w.heartbeat,
+		ctx:         ctx,
+		config:      config,
+		events:      events,
+		frames:      frames,
+		localFail:   localFailure,
+		messages:    messages,
+		signalFail:  signalFailure,
+		approved:    approved,
+		startupAt:   startupAt,
+		startup:     hostio.StartupTiming{ApprovalSent: approvalSent, Accepted: acceptedAt},
+		clipboardV2: approval.ClipboardV2 && approved.Clipboard,
+		// Under Minimal the microphone approval is repurposed as the
+		// viewer->host voice direction (playback only, no virtual mic).
+		micAllowed:     approval.Microphone && approved.Mode == sigproto.ModeControl && (!config.Minimal || config.Voice),
+		voiceAllowed:   config.Voice && approved.Audio,
 		gamepadAllowed: approval.Gamepad && approved.Mode == sigproto.ModeControl && !config.Minimal,
 		profile:        profile,
 		relayProfile:   relayProfile,
@@ -854,6 +865,20 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 				}
 			}
 		}()
+		if s.voiceAllowed {
+			var vsender *webrtc.RTPSender
+			s.voice, vsender, err = addTrack(pc, webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "voice")
+			if err != nil {
+				return err
+			}
+			go func() {
+				for {
+					if _, _, e := vsender.ReadRTCP(); e != nil {
+						return
+					}
+				}
+			}()
+		}
 	}
 	if receiver != nil {
 		s.files = &sessionFiles{receiver: receiver, active: pc}

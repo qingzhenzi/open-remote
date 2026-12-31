@@ -105,10 +105,13 @@ func RunGUIAgent(parent context.Context, cfg agent.Config, ui io.ReadCloser, out
 			if json.Unmarshal(f.Data, &approval) == nil &&
 				(approval.Mode == "control" || approval.Mode == "view") {
 				if cfg.Minimal {
-					// Minimal profile: strip gamepad/microphone/file-receive
-					// capabilities before the agent sees the approval.
+					// Minimal profile: strip gamepad/file-receive capabilities
+					// before the agent sees the approval. The microphone
+					// approval is kept only as the viewer->host voice-call
+					// direction (the Linux worker plays it to the physical
+					// speakers; no virtual mic is ever exposed).
 					approval.Gamepad = false
-					approval.Microphone = false
+					approval.Microphone = cfg.Voice
 					approval.FileDirectory = ""
 				} else {
 					approval.Gamepad = true

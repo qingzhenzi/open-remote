@@ -29,7 +29,12 @@ const (
 	VideoMultiScreen byte = 10
 	VideoWindow      byte = 11
 	WindowControl    byte = 12
-	MaxFrame              = 4 << 20
+	// Voice carries host microphone Opus (viewer->host voice call direction:
+	// host mic -> viewer). It is a separate lane from Audio (system sound) so
+	// the viewer can tell voice from system audio, and the host worker never
+	// captures voice playback into its system-audio tap.
+	Voice    byte = 13
+	MaxFrame      = 4 << 20
 )
 
 type Frame struct {
@@ -58,10 +63,10 @@ func Read(r io.Reader) (Frame, error) {
 	}
 	size := binary.BigEndian.Uint32(header[1:])
 	limit := FrameLimit(header[0])
-	if size == 0 || size > limit || (header[0] < Video || header[0] > WindowControl) {
+	if size == 0 || size > limit || (header[0] < Video || header[0] > Voice) {
 		return Frame{}, errors.New("invalid host frame")
 	}
-	if header[0] == Audio && size > 2048 || header[0] == Command && size > 8192 || header[0] == Clipboard && size > ClipboardWireMax {
+	if (header[0] == Audio || header[0] == Voice) && size > 2048 || header[0] == Command && size > 8192 || header[0] == Clipboard && size > ClipboardWireMax {
 		return Frame{}, errors.New("oversize host frame")
 	}
 	payload := make([]byte, size)

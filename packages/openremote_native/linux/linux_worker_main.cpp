@@ -16,6 +16,7 @@
 #include "linux_x11_clipboard.h"
 #include "linux_x11_cursor.h"
 #include "linux_x11_input.h"
+#include "linux_voice.h"
 
 #include <X11/Xlib.h>
 #include <signal.h>
@@ -268,9 +269,31 @@ class WorkerSession {
           {"ok", false},
           {"error", "Linux 端暂不支持快捷启动应用"}});
     } else if (kind == "microphone-start") {
-      writer_.WriteJson(JsonObject{
-          {"kind", "microphone-error"},
-          {"error", "linux-microphone-unsupported"}});
+      // Voice call, viewer -> host: play the viewer's microphone to the
+      // physical speakers. On Linux this never creates a virtual mic.
+      const int epoch = json::Int(ev, "epoch", 0);
+      std::string target = voice_router_.Active() ? voice_router_.PhysicalSink() : VoiceDefaultSink();
+      if (epoch > 0 && voice_player_.Start(target)) {
+        voice_epoch_ = static_cast<uint32_t>(epoch);
+        writer_.WriteJson(JsonObject{{"kind", "microphone-ready"}, {"epoch", epoch}});
+      } else {
+        writer_.WriteJson(JsonObject{
+            {"kind", "microphone-error"},
+            {"epoch", epoch},
+            {"error", "virtual-device-failed"}});
+      }
+    } else if (kind == "microphone-packet") {
+      const int epoch = json::Int(ev, "epoch", 0);
+      if (voice_player_.Active() && epoch == static_cast<int>(voice_epoch_)) {
+        if (const auto packet = Base64Decode(json::Str(ev, "packet")); packet && !packet->empty()) {
+          voice_player_.WritePacket(packet->data(), packet->size());
+        }
+      }
+    } else if (kind == "microphone-stop") {
+      if (json::Int(ev, "epoch", 0) == static_cast<int>(voice_epoch_)) {
+        voice_player_.Stop();
+        voice_epoch_ = 0;
+      }
     } else if (kind == "route-release") {
       if (input_) input_->ReleaseAll();
       const std::string id = json::Str(ev, "id");
@@ -301,7 +324,13 @@ class WorkerSession {
   void StopAll() {
     running_.store(false, std::memory_order_release);
     if (capture_thread_.joinable()) capture_thread_.join();
+    voice_player_.Stop();
+    voice_epoch_ = 0;
+    voice_capture_.Stop();
     audio_.Stop();
+    voice_router_.Teardown();
+    ::unsetenv("OPENREMOTE_AUDIO_DEVICE");
+    voice_active_ = false;
     cursor_.Stop();
     if (input_) input_->Stop();
     clipboard_.Stop();
@@ -457,9 +486,30 @@ class WorkerSession {
       clipboard_allowed_ = wayland_ ? wl_clipboard_.Start() : clipboard_.Start();
     }
     if (json::Flag(ev, "audio")) {
+      const bool want_voice = json::Flag(ev, "voice");
+      if (want_voice && !voice_active_) {
+        // Isolate system audio on a virtual sink first: every other app
+        // lands there, voice playback stays on the physical sink, and the
+        // system-audio tap below reads only the virtual sink monitor.
+        std::string physical;
+        if (voice_router_.Setup(&physical)) {
+          ::setenv("OPENREMOTE_AUDIO_DEVICE", "openremote-system.monitor", 1);
+          voice_active_ = true;
+        }
+      }
       audio_.Start([this](const uint8_t* data, size_t size) {
         writer_.WriteFrame(kFrameAudio, data, size);
       });
+      if (want_voice) {
+        const std::string mic = VoiceDefaultMicSource();
+        if (!mic.empty()) {
+          voice_capture_.Start(mic, [this](const uint8_t* data, size_t size) {
+            writer_.WriteFrame(kFrameVoice, data, size);
+          });
+        } else {
+          std::fprintf(stderr, "openremote voice: no physical microphone source found\n");
+        }
+      }
     }
 
     writer_.WriteJson(BuildDisplayListJson(monitors, active.id));
@@ -782,6 +832,11 @@ class WorkerSession {
   X11Clipboard clipboard_;
   WaylandClipboard wl_clipboard_;
   LinuxAudioCapture audio_;
+  VoiceRouter voice_router_;
+  VoiceCapture voice_capture_;
+  VoicePlayer voice_player_;
+  uint32_t voice_epoch_ = 0;
+  bool voice_active_ = false;
 
   std::mutex state_mu_;
   std::vector<MonitorInfo> monitors_;
@@ -850,6 +905,7 @@ int RunProbe(bool display_only) {
       {"h264Hardware", enc.h264_hardware},
       {"codecs", std::move(codecs)},
       {"audio", LinuxAudioCapture::Available()},
+      {"voice", VoiceAvailable()},
       {"displays", std::move(displays)},
       {"hostEnv", BuildHostEnv()},
   };

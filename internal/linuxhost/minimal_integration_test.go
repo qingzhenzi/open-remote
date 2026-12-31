@@ -70,6 +70,7 @@ func TestMinimalProfileEndToEndWithRealWorker(t *testing.T) {
 		PrepareVideo:    true,
 		Codecs:          []string{hostio.CodecH264},
 		Minimal:         true,
+		Voice:           true,
 	}
 	go func() {
 		_ = RunGUIAgent(ctx, cfg, uiR, outW, ExecWorkerLauncher(workerPath))
@@ -209,11 +210,23 @@ func TestMinimalProfileEndToEndWithRealWorker(t *testing.T) {
 	}
 	t.Log("clipboard roundtrip OK")
 
-	// Stripped capabilities must be unavailable to a real viewer.
+	// Voice (viewer -> host) is the one interactive capability Minimal
+	// keeps: the microphone approval is repurposed as voice playback to
+	// the host speakers, so start must succeed and packets must flow
+	// without disturbing the session.
 	sendViewer(`{"kind":"microphone-start","epoch":7}`)
-	if e := nextViewer("microphone-error"); e.Error == "" {
-		t.Fatal("microphone-start unexpectedly succeeded under Minimal")
+	if e := nextViewer("microphone-ready"); e.Epoch != 7 {
+		t.Fatalf("microphone-start not ready (epoch %d)", e.Epoch)
 	}
+	// One dummy Opus packet (the worker's decoder drops undecodable data
+	// silently; liveness is what matters here).
+	sendViewer(`{"kind":"microphone-packet","epoch":7,"packet":"AAAAAAAAAAAAAAAAAAAAAA=="}`)
+	time.Sleep(300 * time.Millisecond)
+	sendViewer(`{"kind":"microphone-stop","epoch":7}`)
+	time.Sleep(200 * time.Millisecond)
+	t.Log("voice viewer->host start/packet/stop OK")
+
+	// Stripped capabilities must be unavailable to a real viewer.
 	sendViewer(`{"kind":"gamepad-connect","epoch":9,"padType":"standard"}`)
 	if e := nextViewer("gamepad-error"); e.Error == "" {
 		t.Fatal("gamepad-connect unexpectedly succeeded under Minimal")

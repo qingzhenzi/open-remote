@@ -29,6 +29,7 @@ set(WORKER_SOURCES
   linux_x11_clipboard.cpp
   linux_wayland_clipboard.cpp
   linux_audio.cpp
+  linux_voice.cpp
   linux_gamepad.cpp
   linux_uinput_input.cpp
   linux_worker_main.cpp

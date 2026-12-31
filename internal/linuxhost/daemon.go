@@ -464,6 +464,7 @@ func RunDesktopAgent(ctx context.Context, cfg Config, probe ProbeReport, launchW
 		PrepareVideo:    true,
 		HardwareH264:    probe.H264Hardware,
 		Minimal:         true,
+		Voice:           true,
 	}
 
 	agentDone := make(chan error, 1)
