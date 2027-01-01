@@ -32,6 +32,34 @@ std::string Describe(const char* stage, HRESULT hr) {
   return text;
 }
 
+// The projected IsBorderRequired / IsCursorCaptureEnabled setters query the
+// session for a newer interface and call it without a null check (SDK 22621
+// projection headers). On Windows versions without that interface (Windows
+// 10 has no IGraphicsCaptureSession3) the query fails and the setter
+// dereferences null, an access violation no catch handler can intercept.
+// Query the ABI interfaces directly and call only when present.
+void SetBorderRequired(const wgc::GraphicsCaptureSession& session, bool value) {
+  try {
+    auto* raw = winrt::get_abi(session);
+    ComPtr<ABI::Windows::Graphics::Capture::IGraphicsCaptureSession3> session3;
+    if (raw && SUCCEEDED(raw->QueryInterface(IID_PPV_ARGS(&session3))) && session3) {
+      session3->put_IsBorderRequired(value ? TRUE : FALSE);
+    }
+  } catch (...) {
+  }
+}
+
+void SetCursorCaptureEnabled(const wgc::GraphicsCaptureSession& session, bool value) {
+  try {
+    auto* raw = winrt::get_abi(session);
+    ComPtr<ABI::Windows::Graphics::Capture::IGraphicsCaptureSession2> session2;
+    if (raw && SUCCEEDED(raw->QueryInterface(IID_PPV_ARGS(&session2))) && session2) {
+      session2->put_IsCursorCaptureEnabled(value ? TRUE : FALSE);
+    }
+  } catch (...) {
+  }
+}
+
 }  // namespace
 
 struct WgcCapture::Impl {
@@ -118,14 +146,8 @@ bool WgcCapture::Start(HMONITOR monitor, bool cursor) {
       if (event) ::SetEvent(event);
     });
     // Newer Windows only: no yellow border, cursor on demand.
-    try {
-      impl->session.IsBorderRequired(false);
-    } catch (...) {
-    }
-    try {
-      impl->session.IsCursorCaptureEnabled(cursor);
-    } catch (...) {
-    }
+    SetBorderRequired(impl->session, false);
+    SetCursorCaptureEnabled(impl->session, cursor);
     // Windows 11 24H2+ (IGraphicsCaptureSession5): default MinUpdateInterval is
     // 16 ms (~60 Hz). Setting 0 enables high-refresh capture. Check property
     // availability first for compatibility with older versions of Windows.
@@ -203,14 +225,8 @@ bool WgcCapture::StartWindow(HWND hwnd, bool cursor) {
     impl->arrived_token = impl->pool.FrameArrived([event](auto&&, auto&&) {
       if (event) ::SetEvent(event);
     });
-    try {
-      impl->session.IsBorderRequired(false);
-    } catch (...) {
-    }
-    try {
-      impl->session.IsCursorCaptureEnabled(cursor);
-    } catch (...) {
-    }
+    SetBorderRequired(impl->session, false);
+    SetCursorCaptureEnabled(impl->session, cursor);
 #if defined(NTDDI_WIN11_GE24H2)
     try {
       if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
@@ -236,10 +252,7 @@ bool WgcCapture::StartWindow(HWND hwnd, bool cursor) {
 void WgcCapture::SetCursor(bool cursor) {
   if (!impl_ || impl_->cursor == cursor) return;
   impl_->cursor = cursor;
-  try {
-    impl_->session.IsCursorCaptureEnabled(cursor);
-  } catch (...) {
-  }
+  SetCursorCaptureEnabled(impl_->session, cursor);
 }
 
 ID3D11Device* WgcCapture::device() const { return impl_ ? impl_->device.Get() : nullptr; }
