@@ -545,8 +545,12 @@ func RunDesktopAgent(ctx context.Context, cfg Config, probe ProbeReport, launchW
 				Mode:          ev.Mode,
 				Audio:         probe.Audio,
 				Gamepad:       true,
-				Clipboard:     probe.X11,
-				ClipboardV2:   probe.X11,
+				// Both bridges exist: X11 native (XFixes) and Wayland
+				// (wl-copy/wl-paste). The probe's x11 flag only means the
+				// session is X11; gating clipboard on it silently disabled
+				// sync on Wayland desktops.
+				Clipboard:     probe.X11 || probe.Wayland,
+				ClipboardV2:   probe.X11 || probe.Wayland,
 				FileDirectory: fileDir,
 			}
 			if err := writer.writeCommand(approval); err != nil {
