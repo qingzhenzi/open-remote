@@ -40,7 +40,7 @@ std::string Describe(const char* stage, HRESULT hr) {
 // Query the ABI interfaces directly and call only when present.
 void SetBorderRequired(const wgc::GraphicsCaptureSession& session, bool value) {
   try {
-    auto* raw = winrt::get_abi(session);
+    auto* raw = static_cast<::IInspectable*>(winrt::get_abi(session));
     ComPtr<ABI::Windows::Graphics::Capture::IGraphicsCaptureSession3> session3;
     if (raw && SUCCEEDED(raw->QueryInterface(IID_PPV_ARGS(&session3))) && session3) {
       session3->put_IsBorderRequired(value ? TRUE : FALSE);
@@ -51,7 +51,7 @@ void SetBorderRequired(const wgc::GraphicsCaptureSession& session, bool value) {
 
 void SetCursorCaptureEnabled(const wgc::GraphicsCaptureSession& session, bool value) {
   try {
-    auto* raw = winrt::get_abi(session);
+    auto* raw = static_cast<::IInspectable*>(winrt::get_abi(session));
     ComPtr<ABI::Windows::Graphics::Capture::IGraphicsCaptureSession2> session2;
     if (raw && SUCCEEDED(raw->QueryInterface(IID_PPV_ARGS(&session2))) && session2) {
       session2->put_IsCursorCaptureEnabled(value ? TRUE : FALSE);
