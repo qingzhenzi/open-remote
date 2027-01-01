@@ -17,9 +17,14 @@
 #include "linux_x11_cursor.h"
 #include "linux_x11_input.h"
 #include "linux_voice.h"
+#include "linux_takeover.h"
 
 #include <X11/Xlib.h>
 #include <signal.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -327,6 +332,7 @@ class WorkerSession {
   }
 
   void StopAll() {
+    StopGuard();
     running_.store(false, std::memory_order_release);
     if (capture_thread_.joinable()) capture_thread_.join();
     voice_player_.Stop();
@@ -352,6 +358,76 @@ class WorkerSession {
       gamepad_.reset();
     }
     gamepad_epoch_ = 0;
+  }
+
+  // Always-on-top "being controlled" guard window with a disconnect
+  // button. Runs as this same binary in --guard mode; its stdout is a
+  // pipe whose PANIC line becomes a host-panic command to the agent.
+  void StartGuard() {
+    if (guard_pid_ > 0) return;
+    char exe[4096] = {};
+    const ssize_t n = ::readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n <= 0) return;
+    int fds[2];
+    if (::pipe2(fds, O_CLOEXEC) != 0) return;
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+      ::dup2(fds[1], STDOUT_FILENO);
+      const int devnull = ::open("/dev/null", O_RDWR);
+      if (devnull >= 0) {
+        ::dup2(devnull, STDIN_FILENO);
+        ::dup2(devnull, STDERR_FILENO);
+      }
+      ::close(fds[0]);
+      ::close(fds[1]);
+      // /usr/lib/lib carries an older libpango than libpangoft2 needs;
+      // prefer the consistent /usr/lib64 set in the guard child.
+      const char* old_ld = ::getenv("LD_LIBRARY_PATH");
+      std::string ld = "/usr/lib64";
+      if (old_ld && *old_ld) ld += std::string(":") + old_ld;
+      ::setenv("LD_LIBRARY_PATH", ld.c_str(), 1);
+      ::execl(exe, exe, "--guard", nullptr);
+      _exit(127);
+    }
+    ::close(fds[1]);
+    if (pid < 0) {
+      ::close(fds[0]);
+      return;
+    }
+    guard_pid_ = pid;
+    guard_fd_ = fds[0];
+    guard_stop_ = false;
+    guard_reader_ = std::thread([this] {
+      std::string buf;
+      char chunk[128];
+      while (!guard_stop_) {
+        pollfd pfd{guard_fd_, POLLIN, 0};
+        if (::poll(&pfd, 1, 100) <= 0) continue;
+        const ssize_t r = ::read(guard_fd_, chunk, sizeof(chunk));
+        if (r <= 0) break;
+        buf.append(chunk, static_cast<size_t>(r));
+        if (buf.find("PANIC") != std::string::npos) {
+          writer_.WriteJson(JsonObject{{"kind", "host-panic"}});
+          break;
+        }
+        if (buf.size() > 4096) buf.clear();
+      }
+    });
+  }
+
+  void StopGuard() {
+    guard_stop_ = true;
+    if (guard_reader_.joinable()) guard_reader_.join();
+    if (guard_fd_ >= 0) {
+      ::close(guard_fd_);
+      guard_fd_ = -1;
+    }
+    if (guard_pid_ > 0) {
+      ::kill(guard_pid_, SIGTERM);
+      int status = 0;
+      ::waitpid(guard_pid_, &status, 0);
+      guard_pid_ = -1;
+    }
   }
 
   // Linux virtual gamepad via uinput. The Go agent forwards gamepad messages to
@@ -458,6 +534,7 @@ class WorkerSession {
   }
 
   void HandleConnected(const JsonObject& ev) {
+    StartGuard();
     const bool prepared_control = prepared_control_;
     mode_ = json::Str(ev, "mode", mode_);
     const int bps = json::Int(ev, "bitrate", bitrate_);
@@ -924,6 +1001,10 @@ class WorkerSession {
   }
 
   FrameWriter& writer_;
+  pid_t guard_pid_ = -1;
+  int guard_fd_ = -1;
+  std::thread guard_reader_;
+  std::atomic<bool> guard_stop_{false};
   const bool wayland_ = IsWaylandSession();
   std::unique_ptr<DesktopInput> input_ = CreateInput();
   std::unique_ptr<UinputGamepad> gamepad_;
@@ -1059,6 +1140,9 @@ int main(int argc, char** argv) {
   ::signal(SIGPIPE, SIG_IGN);
   XInitThreads();
 
+  if (argc > 1 && std::strcmp(argv[1], "--guard") == 0) {
+    return openremote_linux::RunGuardWindow();
+  }
   if (argc > 1 && std::strcmp(argv[1], "--probe") == 0) {
     return openremote_linux::RunProbe(false);
   }
@@ -1068,6 +1152,11 @@ int main(int argc, char** argv) {
 
   openremote_linux::FrameWriter writer(STDOUT_FILENO);
   openremote_linux::WorkerSession session(writer);
+  // Local-input watcher: host-side physical input takes priority over the
+  // remote viewer, and Ctrl+Alt+F12 ends the session (host panic).
+  openremote_linux::LocalTakeoverWatcher takeover(
+      [&writer](const openremote_linux::JsonObject& msg) { writer.WriteJson(msg); });
+  takeover.Start();
   openremote_linux::WarmPortal();
 
   std::string line;
@@ -1080,6 +1169,7 @@ int main(int argc, char** argv) {
     }
   }
   session.StopAll();
+  takeover.Stop();
   writer.Close();
   return 0;
 }

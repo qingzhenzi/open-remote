@@ -19,6 +19,7 @@ import (
 	"github.com/pepedd864/open-remote/internal/agent/gcc"
 	"github.com/pepedd864/open-remote/internal/filetransfer"
 	"github.com/pepedd864/open-remote/internal/hostio"
+	"github.com/pepedd864/open-remote/internal/logging"
 	"github.com/pepedd864/open-remote/internal/rtc"
 	sigclient "github.com/pepedd864/open-remote/internal/signal/client"
 	sigproto "github.com/pepedd864/open-remote/internal/signal/proto"
@@ -821,6 +822,7 @@ func (s *hostSession) setupPeer(receiver *filetransfer.Receiver, writeSignal fun
 		return err
 	}
 	s.pc = pc
+	s.inputState.localTakeover.Store(false) // fresh session: local idle assumed
 	s.bitrateReports = bitrateReports
 	s.activePeer.Store(pc)
 	video, videoSender, err := addTrack(pc, videoCapability(hostio.CodecH264), "desktop")
@@ -1288,6 +1290,43 @@ func (s *hostSession) dispatchWorkerCommand(data []byte) error {
 	switch envelope.Kind {
 	case "cursor-state":
 		s.controls.forwardCursor(data)
+		return nil
+	case "host-takeover":
+		// Local physical input detected by the worker (evdev on Linux): the
+		// person at the host has priority, so remote input is dropped until
+		// they have been idle again for a few seconds.
+		var m struct {
+			Active bool `json:"active"`
+		}
+		_ = json.Unmarshal(data, &m)
+		was := s.inputState.localTakeover.Swap(m.Active)
+		if m.Active && !was {
+			logging.Event("host-takeover-start")
+			s.events.sendInput(Event{Kind: "input", Input: &hostio.Input{Kind: "release"}}, &s.inputState, s.inputState.generation.Load())
+			s.events.send(Event{Kind: "host-takeover"})
+		} else if !m.Active && was {
+			logging.Event("host-takeover-end")
+			s.events.send(Event{Kind: "host-takeover-end"})
+		}
+		return nil
+	case "host-takeover-unavailable":
+		logging.Event("host-takeover-unavailable")
+		return nil
+	case "host-vt-switch":
+		// The person at the console switched VT (Ctrl+Alt+Fx) — an explicit
+		// physical "stop" gesture. End any active session right away.
+		if s.activePeer.Load() != nil {
+			logging.Event("host-vt-switch")
+			s.events.send(Event{Kind: "host-vt-switch"})
+			s.close()
+		}
+		return nil
+	case "host-panic":
+		// Panic chord pressed at the host keyboard (Ctrl+Alt+F12): end the
+		// session immediately, whatever the viewer is doing.
+		logging.Event("host-panic")
+		s.events.send(Event{Kind: "host-panic"})
+		s.close()
 		return nil
 	case "microphone-ready", "microphone-setup", "microphone-error":
 		if s.microphone != nil {

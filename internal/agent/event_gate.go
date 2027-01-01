@@ -29,6 +29,7 @@ type inputGate struct {
 	required                                         atomic.Value
 	clipboardPaused                                  atomic.Bool
 	viewOnly                                         atomic.Bool
+	localTakeover                                    atomic.Bool
 	observe                                          atomic.Bool
 	received, forwarded, rejected, fenced, pipeError atomic.Uint64
 }
@@ -55,7 +56,7 @@ func (w *eventWriter) sendInputLocked(e Event, gate *inputGate, generation uint6
 		e.Input.MultiScreenEpoch != 0 && (gate.multiScreen == nil || !gate.multiScreen.AcceptsInput(*e.Input)) ||
 		e.Input.WindowEpoch != 0 && (gate.windows == nil || gate.windows[e.Input.TargetWindow] != e.Input.WindowEpoch) ||
 		e.Input.DisplayEpoch != required || e.Input.RouteEpoch != "" ||
-		gate.generation.Load() != generation || (generation&1 != 0 || gate.viewOnly.Load() || gate.recovering) && e.Input.Kind != "release" {
+		gate.generation.Load() != generation || (generation&1 != 0 || gate.viewOnly.Load() || gate.localTakeover.Load() || gate.recovering) && e.Input.Kind != "release" {
 		if gate.observe.Load() {
 			gate.fenced.Add(1)
 		}

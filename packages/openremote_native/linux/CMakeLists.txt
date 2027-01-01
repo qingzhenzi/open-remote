@@ -32,6 +32,7 @@ set(WORKER_SOURCES
   linux_voice.cpp
   linux_gamepad.cpp
   linux_uinput_input.cpp
+  linux_takeover.cpp
   linux_worker_main.cpp
 )
 
@@ -102,6 +103,7 @@ if(OPENREMOTE_PORTAL)
     target_sources(linux_desktop PRIVATE linux_portal.cpp)
     target_compile_definitions(linux_desktop PRIVATE OPENREMOTE_PORTAL=1)
     target_link_libraries(linux_desktop PRIVATE PkgConfig::PORTAL PkgConfig::PIPEWIRE PkgConfig::GTK3)
+    target_link_libraries(open-remote-linux-worker PRIVATE PkgConfig::GTK3)
     message(STATUS "xdg-desktop-portal RemoteDesktop backend enabled (KDE Plasma Wayland)")
   else()
     message(WARNING "Portal backend disabled: install libportal, libpipewire-0.3 and gtk3")
