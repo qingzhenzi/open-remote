@@ -63,7 +63,7 @@ func Start(dir, role string) {
 
 func Event(kind string) {
 	switch kind {
-	case "start", "ended", "error", "panic", "accepted", "waiting", "connected", "recovering", "codec-error", "display-error", "bitrate-error", "video-size", "end-session", "file-error", "display-mode-set", "prepare-video",
+	case "start", "ended", "error", "panic", "accepted", "waiting", "connected", "recovering", "codec-error", "display-error", "bitrate-error", "video-size", "end-session", "file-error", "display-mode-set", "prepare-video", "host-panic", "host-takeover-start", "host-takeover-end", "host-vt-switch", "host-takeover-unavailable", "worker-cmd",
 		"terminal-dial", "terminal-join-sent", "terminal-waiting", "terminal-request", "terminal-approved", "terminal-denied",
 		"terminal-accepted", "terminal-offer-sent", "terminal-offer-received", "terminal-answer-sent", "terminal-answer-received",
 		"terminal-ice-checking", "terminal-ice-connected", "terminal-ice-failed", "terminal-ice-disconnected", "terminal-channel-open", "terminal-setup-failed",

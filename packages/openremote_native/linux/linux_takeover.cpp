@@ -311,19 +311,35 @@ int RunGuardWindow() {
   // never resizes a surface (only margins animate: slide out, swap,
   // slide in), which avoids compositor resize glitches.
   GtkCssProvider* css = gtk_css_provider_new();
+  g_signal_connect(css, "parsing-error",
+                     G_CALLBACK(+[](GtkCssProvider*, GtkCssSection*, GError* err, gpointer) {
+                       std::fprintf(stderr, "guard css: %s\n", err ? err->message : "?");
+                     }),
+                     nullptr);
   gtk_css_provider_load_from_data(css,
       "#openremote-guard { background: transparent; }"
-      ".guard-card { background: rgba(18,22,30,0.94); border: 1px solid rgba(255,255,255,0.16);"
-      " border-radius: 14px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }"
-      ".guard-title { color: #ffffff; font-weight: 700; font-size: 15px; }"
-      ".guard-sub { color: rgba(255,255,255,0.62); font-size: 11px; }"
-      "button.disconnect { background: #d63c3c; color: #ffffff; border: none;"
-      " border-radius: 10px; padding: 8px 16px; font-weight: 700; }"
-      "button.disconnect:hover { background: #e04a4a; }"
-      "button.collapse { background: transparent; color: rgba(255,255,255,0.72);"
-      " border: none; padding: 6px 8px; font-size: 12px; }"
-      "button.ball { background: rgba(18,22,30,0.94); border: 1px solid rgba(255,180,60,0.6);"
-      " border-radius: 24px; padding: 0; box-shadow: 0 4px 16px rgba(0,0,0,0.45); }",
+      ".guard-card { background-color: rgba(20,25,36,0.97); background-image: linear-gradient(to bottom, rgba(42,49,66,0.97), rgba(15,19,27,0.97));"
+      " border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;"
+      " padding: 8px 10px 8px 12px;"
+      " box-shadow: inset 0 1px 0 rgba(255,255,255,0.09), 0 12px 36px rgba(0,0,0,0.55); }"
+      ".guard-title { color: #ffffff; font-weight: 700; font-size: 13px; }"
+      ".guard-sub { color: rgba(255,255,255,0.55); font-size: 11px; }"
+      ".guard-icon { background-color: #f08a1d; background-image: linear-gradient(to bottom, #ffb43c, #f08a1d);"
+      " border: 1px solid rgba(255,255,255,0.28); border-radius: 17px; padding: 0;"
+      " box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 3px 8px rgba(240,138,29,0.45); }"
+      ".guard-icon:hover { background-color: #f79a2e; background-image: linear-gradient(to bottom, #ffc25e, #f79a2e); }"
+      ".guard-icon-label { color: #ffffff; font-size: 17px; font-weight: 800; }"
+      "button.disconnect { background-color: #d93a36; background-image: linear-gradient(to bottom, #f0564f, #d93a36);"
+      " color: #ffffff; border: 1px solid rgba(255,255,255,0.18); border-radius: 10px;"
+      " padding: 7px 13px; font-weight: 700; font-size: 12px;"
+      " box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 12px rgba(217,58,54,0.35); }"
+      "button.disconnect:hover { background-color: #e04642; background-image: linear-gradient(to bottom, #f46863, #e04642); }"
+      "button.disconnect:active { background-color: #c22f2b; background-image: linear-gradient(to bottom, #d93a36, #c22f2b); }"
+      "button.ball { background-color: #ef8517; background-image: linear-gradient(to bottom, #ffb43c, #ef8517);"
+      " border: 1px solid rgba(255,255,255,0.35); border-radius: 21px; padding: 0;"
+      " box-shadow: inset 0 1px 0 rgba(255,255,255,0.4), 0 6px 20px rgba(0,0,0,0.5); }"
+      "button.ball:hover { background: linear-gradient(160deg, #ffc25e, #f79a2e); }"
+      ".ball-label { color: #ffffff; font-size: 20px; font-weight: 800; }",
       -1, nullptr);
 
   // Prefer a Wayland layer-shell OVERLAY surface (always above all
@@ -347,8 +363,13 @@ int RunGuardWindow() {
     gtk_window_set_type_hint(GTK_WINDOW(window), GDK_WINDOW_TYPE_HINT_UTILITY);
     gtk_window_stick(GTK_WINDOW(window));
     gtk_widget_set_name(window, name);
-    gtk_style_context_add_provider(gtk_widget_get_style_context(window),
-                                   GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    static bool css_on_screen = false;
+    if (!css_on_screen) {
+      css_on_screen = true;
+      gtk_style_context_add_provider_for_screen(
+          gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
+          GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
     win->window = window;
     win->right_margin = right_margin;
     win->fallback_w = fw;
@@ -380,50 +401,52 @@ int RunGuardWindow() {
     return window;
   };
 
-  GtkWidget* card_window = make_window(&ui.card, 16, 380, 64, "openremote-guard");
-  GtkWidget* ball_window = make_window(&ui.ball, -20, 48, 48, "openremote-guard-ball");
+  GtkWidget* card_window = make_window(&ui.card, 16, 296, 52, "openremote-guard");
+  GtkWidget* ball_window = make_window(&ui.ball, -21, 42, 42, "openremote-guard-ball");
 
-  GtkWidget* card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+  GtkWidget* card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
   gtk_style_context_add_class(gtk_widget_get_style_context(card), "guard-card");
 
-  GtkWidget* warn = gtk_label_new(nullptr);
-  gtk_label_set_markup(GTK_LABEL(warn), "<span size='xx-large' foreground='#ffb43c'>⚠\uFE0F</span>");
-  gtk_widget_set_valign(warn, GTK_ALIGN_CENTER);
-  gtk_box_pack_start(GTK_BOX(card), warn, FALSE, FALSE, 0);
+  // The round icon button doubles as the collapse control (ToDesk-style):
+  // one click tucks the card into the edge ball; no separate text button.
+  GtkWidget* icon = gtk_button_new();
+  gtk_style_context_add_class(gtk_widget_get_style_context(icon), "guard-icon");
+  gtk_widget_set_size_request(icon, 34, 34);
+  gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
+  gtk_widget_set_tooltip_text(icon, "\u6536\u8d77");
+  GtkWidget* icon_label = gtk_label_new("!");
+  gtk_style_context_add_class(gtk_widget_get_style_context(icon_label), "guard-icon-label");
+  gtk_container_add(GTK_CONTAINER(icon), icon_label);
+  g_signal_connect(icon, "clicked", G_CALLBACK(OnGuardCollapse), &ui);
+  gtk_box_pack_start(GTK_BOX(card), icon, FALSE, FALSE, 0);
 
-  GtkWidget* texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+  GtkWidget* texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
   GtkWidget* title = gtk_label_new("\u6b63\u5728\u88ab\u8fdc\u7a0b\u63a7\u5236");
   gtk_style_context_add_class(gtk_widget_get_style_context(title), "guard-title");
   gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
-  GtkWidget* sub = gtk_label_new("\u70b9\u51fb\u65ad\u5f00\u8fde\u63a5\u7acb\u5373\u7ed3\u675f\u4f1a\u8bdd");
+  gtk_box_pack_start(GTK_BOX(texts), title, FALSE, FALSE, 0);
+  GtkWidget* sub = gtk_label_new("\u5bf9\u65b9\u53ef\u64cd\u4f5c\u6b64\u8bbe\u5907 \u00b7 \u672c\u5730\u64cd\u4f5c\u4f18\u5148");
   gtk_style_context_add_class(gtk_widget_get_style_context(sub), "guard-sub");
   gtk_label_set_xalign(GTK_LABEL(sub), 0.0f);
-  gtk_box_pack_start(GTK_BOX(texts), title, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(texts), sub, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(card), texts, TRUE, TRUE, 0);
-
-  GtkWidget* collapse = gtk_button_new_with_label("\u6536\u8d77");
-  gtk_style_context_add_class(gtk_widget_get_style_context(collapse), "collapse");
-  gtk_widget_set_valign(collapse, GTK_ALIGN_CENTER);
-  g_signal_connect(collapse, "clicked", G_CALLBACK(OnGuardCollapse), &ui);
   GtkWidget* button = gtk_button_new_with_label("\u65ad\u5f00\u8fde\u63a5");
   gtk_style_context_add_class(gtk_widget_get_style_context(button), "disconnect");
   gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
   g_signal_connect(button, "clicked", G_CALLBACK(OnGuardDisconnect), nullptr);
-  gtk_box_pack_start(GTK_BOX(card), collapse, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(card), button, FALSE, FALSE, 0);
   gtk_container_add(GTK_CONTAINER(card_window), card);
 
   GtkWidget* ball = gtk_button_new();
   gtk_style_context_add_class(gtk_widget_get_style_context(ball), "ball");
-  gtk_widget_set_size_request(ball, 48, 48);
+  gtk_widget_set_size_request(ball, 42, 42);
   gtk_widget_set_hexpand(ball, FALSE);
   gtk_widget_set_vexpand(ball, FALSE);
   gtk_widget_set_halign(ball, GTK_ALIGN_CENTER);
   gtk_widget_set_valign(ball, GTK_ALIGN_CENTER);
   gtk_widget_set_tooltip_text(ball, "\u6b63\u5728\u88ab\u8fdc\u7a0b\u63a7\u5236\uff08\u70b9\u51fb\u5c55\u5f00\uff09");
-  GtkWidget* ball_icon = gtk_label_new(nullptr);
-  gtk_label_set_markup(GTK_LABEL(ball_icon), "<span size='x-large' foreground='#ffb43c'>⚠\uFE0F</span>");
+  GtkWidget* ball_icon = gtk_label_new("!");
+  gtk_style_context_add_class(gtk_widget_get_style_context(ball_icon), "ball-label");
   gtk_container_add(GTK_CONTAINER(ball), ball_icon);
   g_signal_connect(ball, "clicked", G_CALLBACK(OnGuardExpand), &ui);
   gtk_container_add(GTK_CONTAINER(ball_window), ball);

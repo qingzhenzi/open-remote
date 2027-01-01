@@ -31,6 +31,7 @@
 #include "remote_channel_internal.h"
 #include "remote_desk_link.h"
 #include "remote_display.h"
+#include "remote_host_guard.h"
 #include "remote_input.h"
 #include "remote_json.h"
 #include "remote_media.h"
@@ -379,6 +380,10 @@ HostSession::HostSession(EventSink sink, bool privacy, bool lock_on_end)
       lane_(std::make_shared<InputLane>()) {}
 
 HostSession::~HostSession() {
+  if (guard_) {
+    guard_->Stop();
+    guard_.reset();
+  }
   StopCursorStream();
   if (process_.process) ::CloseHandle(process_.process);
 }
@@ -950,6 +955,19 @@ void HostSession::PrepareCapture(const EncodableMap& event) {
   StartPreparedCapture();
 }
 
+void HostSession::StartGuard() {
+  if (guard_ || !writer_) return;
+  guard_ = std::make_unique<HostGuard>();
+  std::weak_ptr<channel_internal::PipeWriter> writer = writer_;
+  guard_->Start([writer](const flutter::EncodableMap& event) {
+    if (auto locked = writer.lock()) {
+      locked->FrameJson(event);
+    } else {
+      channel_internal::RemoteLog("guard emit: writer expired");
+    }
+  });
+}
+
 void HostSession::StartPreparedCapture() {
   const auto event = prepare_event_;
   if (json::Str(event, "mode") == "control" && !control_granted_) {
@@ -1149,6 +1167,7 @@ void HostSession::ActivateCapture(const EncodableMap& event) {
   if (voice_mode_ && !voice_capture_) StartVoiceCapture();
   if (mode_ == "control" || mode_ == "second-display") lane_->Enable(true);
   Emit({{V("kind"), V("connected")}, {V("mode"), EncodableValue(mode_)}});
+  StartGuard();
   if (!second_display_.empty()) {
     writer_->FrameJson(FormatState("quality-ready", size_.first, size_.second));
     return;
@@ -1822,6 +1841,10 @@ void HostSession::Emit(EncodableMap event) { sink_(std::move(event)); }
 
 void HostSession::Finish(const std::string& error) {
   if (ended_) return;
+  if (guard_) {
+    guard_->Stop();
+    guard_.reset();
+  }
   launch_authorized_ = false;
   if (!closed_) {
     if (!error.empty() && second_display_.empty() && !reader_done_ && writer_) {

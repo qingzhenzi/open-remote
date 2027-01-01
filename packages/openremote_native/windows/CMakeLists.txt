@@ -52,6 +52,8 @@ list(APPEND PLUGIN_SOURCES
   "remote_host_media.cpp"
   "remote_cursor_codec.h"
   "remote_host_session.h"
+  "remote_host_guard.cpp"
+  "remote_host_guard.h"
   "remote_input.h"
   "remote_touch.h"
   "virtual_gamepad.cpp"

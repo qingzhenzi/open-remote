@@ -33,6 +33,7 @@ class MultiScreenCapture;
 class WindowCaptureManager;
 class HostCapture;
 class HostSessionControls;
+class HostGuard;
 class InputLane;
 class GamepadLane;
 class RemoteAudioPlayer;
@@ -90,6 +91,7 @@ class HostSession : public std::enable_shared_from_this<HostSession> {
   void StartCodecChange();
   void ActivateCapture(const flutter::EncodableMap& event);
   void StartControls();
+  void StartGuard();
   void StartCursorStream();
   void StopCursorStream();
   void SendCursorState();
@@ -114,6 +116,7 @@ class HostSession : public std::enable_shared_from_this<HostSession> {
   bool privacy_default_ = false;
   bool lock_default_ = false;
   std::unique_ptr<HostSessionControls> controls_;
+  std::unique_ptr<HostGuard> guard_;
   std::unique_ptr<SystemAudioCapture> audio_;
   // Host voice for mutual calls: local microphone -> "voice" track, and
   // the viewer's voice rendered on the speakers instead of VB-CABLE.

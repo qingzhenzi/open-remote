@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -336,6 +337,9 @@ func Run(ctx context.Context, config Config, source io.ReadCloser, out io.Writer
 		for {
 			frame, err := hostio.Read(source)
 			frame.At = time.Now()
+			if frame.Kind == hostio.Command && strings.Contains(string(frame.Data), "host-") {
+				logging.Event("worker-cmd")
+			}
 			if err != nil {
 				localFailure <- err
 				if stopOnEOF {
